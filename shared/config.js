@@ -43,6 +43,12 @@ export const proxyRules = {
     description: '健康检查端点（JSON格式）',
     examplePath: ''
   },
+  '/ai/': {
+    type: 'path',
+    target: 'https://ai.zyyun.xyz',
+    description: 'AI API 聚合代理',
+    examplePath: 'v1/chat/completions'
+  },
   '/ghproxy/': {
     type: 'url',
     description: 'GitHub 资源代理',

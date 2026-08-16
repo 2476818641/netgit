@@ -9,7 +9,8 @@ export const healthCheckTargets = [
   { name: 'NPM Registry', url: 'https://registry.npmjs.org', type: 'registry' },
   { name: 'PyPI', url: 'https://pypi.org', type: 'registry' },
   { name: 'jsDelivr CDN', url: 'https://cdn.jsdelivr.net', type: 'cdn' },
-  { name: 'Unpkg CDN', url: 'https://unpkg.com', type: 'cdn' }
+  { name: 'Unpkg CDN', url: 'https://unpkg.com', type: 'cdn' },
+  { name: 'AI API 聚合', url: 'https://ai.zyyun.xyz', type: 'api' }
 ];
 
 // 检测单个目标的延迟

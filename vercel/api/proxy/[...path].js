@@ -15,6 +15,10 @@ const proxyRules = {
     type: 'path',
     target: 'https://registry-1.docker.io'
   },
+  '/ai/': {
+    type: 'path',
+    target: 'https://ai.zyyun.xyz'
+  },
   '/catbox/': {
     type: 'path',
     target: 'https://files.catbox.moe'

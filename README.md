@@ -7,7 +7,7 @@
 
 ## ✨ 核心功能
 
-### 📦 代理服务（16个规则）
+### 📦 代理服务（17个规则）
 
 **代码托管平台**
 - `/ghproxy/` - GitHub 资源代理
@@ -33,6 +33,9 @@
 - `/imgur/` - Imgur 图片
 - `/catbox/` - Catbox.moe 文件
 
+**AI 服务**
+- `/ai/` - AI API 聚合代理（OpenAI 兼容）
+
 **其他**
 - `/ssh/` - SSH 透明代理（Host 模式）
 
@@ -42,7 +45,7 @@
 - `/health` - 美观的 HTML 页面，实时状态展示
 - `/health/json` - 纯 JSON 格式，适合脚本监控
 
-**实时监控（8个目标）**
+**实时监控（9个目标）**
 - GitHub API & Raw CDN
 - GitLab
 - Docker Hub Registry
@@ -50,6 +53,7 @@
 - PyPI
 - jsDelivr CDN
 - Unpkg CDN
+- AI API 聚合
 
 **30天历史统计**
 - 平均延迟计算
