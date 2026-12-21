@@ -204,7 +204,7 @@ function resolveRoute(url) {
 }
 
 // ../shared/runtime.js
-var VERSION = "1.5.2";
+var VERSION = "1.5.3";
 function integer(value, fallback, min, max) {
   if (!/^\d+$/.test(String(value))) return fallback;
   const n = Number(value);
@@ -225,6 +225,49 @@ function logger(platform, level, requestId) {
     console[failed ? "error" : "log"](JSON.stringify(record));
   };
 }
+
+// ../web/error.js
+function renderError(status, message, id) {
+  return `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${status} · NetGit</title><link rel="stylesheet" href="/assets/home.css"></head>
+<body><main class="container"><h1>${status} · ${message}</h1>
+<p>反馈问题时可提供下方请求编号，请勿发送密钥。</p>
+<p>请求编号：<code>${id}</code></p><p><a href="/">返回首页</a> · <a href="/health">查看服务状态</a></p>
+</main></body></html>`;
+}
+
+// ../shared/errors.js
+var noStore = { "Cache-Control": "no-store", "X-Cache-Status": "BYPASS" };
+var messages = {
+  400: ["invalid_request", "请求地址或格式无效"],
+  403: ["domain_not_allowed", "目标域名不在允许列表中"],
+  404: ["not_found", "未找到对应资源"],
+  405: ["method_not_allowed", "此地址不支持该请求方法"],
+  500: ["internal_error", "服务暂时无法处理请求"],
+  502: ["upstream_error", "无法连接上游服务"],
+  504: ["upstream_timeout", "等待上游响应超时"]
+};
+function isAccessPage(response) {
+  return response.status === 403 && (response.headers.get("cf-mitigated") === "challenge" || /^text\/html(?:\s*;|$)/i.test(response.headers.get("content-type") ?? ""));
+}
+var upstreamDenied = ["upstream_access_restricted", "上游站点限制了访问，请联系站方确认服务范围。"];
+function errorResponse(request, status, requestId = crypto.randomUUID(), restricted = false) {
+  const [code, message] = restricted ? upstreamDenied : messages[status];
+  const html = request?.headers.get("accept")?.includes("text/html") && !/^\/(?:health\/json\/?$|ai2\/v1(?:\/|$))/.test(new URL(request.url).pathname);
+  const headers = new Headers(noStore);
+  headers.set("X-Request-Id", requestId);
+  headers.set("Content-Type", `${html ? "text/html" : "application/json"}; charset=utf-8`);
+  if (status === 405) headers.set("Allow", "GET, HEAD");
+  const body = html ? renderError(status, message, requestId) : JSON.stringify({ error: { status, code, message, requestId } });
+  return new Response(request?.method === "HEAD" ? null : body, { status, headers });
+}
+var UpstreamError = class extends Error {
+  constructor(timedOut) {
+    super(timedOut ? "upstream_timeout" : "upstream_error");
+    this.status = timedOut ? 504 : 502;
+  }
+};
 
 // ../shared/health-checker.js
 var github = { name: "GitHub", url: "https://api.github.com", type: "api" };
@@ -294,6 +337,7 @@ async function checkTargetLatency(target, timeoutMs = 5e3) {
       status: available ? "healthy" : response.status >= 500 ? "unhealthy" : "degraded",
       latency,
       statusCode: response.status,
+      ...target.expectJson && isAccessPage(response) ? { accessRestricted: true } : {},
       ...target === github && [403, 429].includes(response.status) ? githubCooldown(response) : {},
       available
     };
@@ -513,45 +557,6 @@ async function get30DayStats(KV, log) {
   }
 }
 
-// ../web/error.js
-function renderError(status, message, id) {
-  return `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${status} · NetGit</title><link rel="stylesheet" href="/assets/home.css"></head>
-<body><main class="container"><h1>${status} · ${message}</h1>
-<p>请检查地址，或稍后重试。反馈问题时可提供下方请求编号。</p>
-<p>请求编号：<code>${id}</code></p><p><a href="/">返回首页</a> · <a href="/health">查看服务状态</a></p>
-</main></body></html>`;
-}
-
-// ../shared/errors.js
-var noStore = { "Cache-Control": "no-store", "X-Cache-Status": "BYPASS" };
-var messages = {
-  400: ["invalid_request", "请求地址或格式无效"],
-  403: ["domain_not_allowed", "目标域名不在允许列表中"],
-  404: ["not_found", "未找到对应资源"],
-  405: ["method_not_allowed", "此地址不支持该请求方法"],
-  500: ["internal_error", "服务暂时无法处理请求"],
-  502: ["upstream_error", "无法连接上游服务"],
-  504: ["upstream_timeout", "等待上游响应超时"]
-};
-function errorResponse(request, status, requestId = crypto.randomUUID()) {
-  const [code, message] = messages[status];
-  const html = request?.headers.get("accept")?.includes("text/html") && !/^\/health\/json\/?$/.test(new URL(request.url).pathname);
-  const headers = new Headers(noStore);
-  headers.set("X-Request-Id", requestId);
-  headers.set("Content-Type", `${html ? "text/html" : "application/json"}; charset=utf-8`);
-  if (status === 405) headers.set("Allow", "GET, HEAD");
-  const body = html ? renderError(status, message, requestId) : JSON.stringify({ error: { status, code, message, requestId } });
-  return new Response(request?.method === "HEAD" ? null : body, { status, headers });
-}
-var UpstreamError = class extends Error {
-  constructor(timedOut) {
-    super(timedOut ? "upstream_timeout" : "upstream_error");
-    this.status = timedOut ? 504 : 502;
-  }
-};
-
 // ../shared/transport.js
 var bypass = [
   "authorization",
@@ -740,7 +745,7 @@ function row(t, history) {
   const checked = t.checkedAt ? `<small>探测于 ${dateTime(t.checkedAt)}</small>` : "";
   const next = t.name === "GitHub" && t.nextCheckAt ? `<small>最早复查 ${dateTime(t.nextCheckAt)}</small>` : "";
   return `<tr data-state="${t.status}" data-type="${escapeHtml(t.type)}"><th scope="row">${displayName(t)}<small>${escapeHtml(t.url)}</small>${checked}${next}</th>
-    <td>${escapeHtml(t.type.toUpperCase())}</td><td><span class="badge ${t.status}">${t.rateLimited ? "降级 · 限流" : states[t.status]}</span></td>
+    <td>${escapeHtml(t.type.toUpperCase())}</td><td><span class="badge ${t.status}">${t.accessRestricted ? "访问受限" : t.rateLimited ? "降级 · 限流" : states[t.status]}</span></td>
     <td>${time(t)}</td><td>${escapeHtml(t.statusCode ?? "—")}${t.available && t.statusCode === 401 ? " (预期)" : ""}</td>
     <td>${hasSamples ? `${escapeHtml(history.avgLatency)} ms` : "—"}</td><td>${percent(history?.availability)}</td></tr>`;
 }
@@ -842,6 +847,11 @@ async function serveRequest(request, options = {}) {
   try {
     route = resolveRoute(new URL(request.url));
     response = await dispatch(request, route, options, settings, log, fail);
+    if (route.prefix === "/ai2/" && isAccessPage(response)) {
+      await response.body?.cancel().catch(() => {
+      });
+      response = errorResponse(request, 403, requestId, true);
+    }
   } catch (error) {
     response = fail(error instanceof UpstreamError ? error.status : 500);
   }

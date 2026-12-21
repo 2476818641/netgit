@@ -1,6 +1,6 @@
 {
   "name": "vercel-proxy-frontend",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "description": "Static frontend and serverless function for Vercel proxy.",
   "main": "generate-home.js",
   "type": "module",

@@ -3,7 +3,7 @@
 🚀 功能全面的代理服务，支持 GitHub、Docker Hub、NPM、PyPI 等多种资源访问，集成健康检查和历史数据统计。
 
 [![部署状态](https://img.shields.io/badge/部署-Cloudflare%20Pages-orange)](https://cf.liuass.eu.org)
-[![版本](https://img.shields.io/badge/版本-v1.5.2-blue)](https://github.com/2476818641/netgit)
+[![版本](https://img.shields.io/badge/版本-v1.5.3-blue)](https://github.com/2476818641/netgit)
 
 ## ✨ 核心功能
 
@@ -36,7 +36,7 @@
 **AI 服务**
 - `/ai/` → `https://ai.zyyun.xyz`，原有地址继续使用。
 - `/ai2/` → `https://ai.zhongygod.com`，OpenAI 兼容客户端 Base URL 为 `https://cf.liuass.eu.org/ai2/v1`。客户端若自动补 `/v1`，只填 `https://cf.liuass.eu.org/ai2`。
-- 两站独立，不自动切换或跟随重定向，不使用 NetGit 共享缓存。只在可信客户端中配置对应站点的密钥，不要把密钥写进 URL。Zhongygod 使用 Cloudflare CDN，代理沿用站点的 HTTPS 域名。
+- 两站独立，不自动切换或跟随重定向，不使用 NetGit 共享缓存。只在可信客户端中配置对应站点的密钥，不要把密钥写进 URL。Zhongygod 使用 Cloudflare CDN，代理沿用站点的 HTTPS 域名。上游有地区限制：若返回 403 拦截网页，`/ai2/v1/` 接口保留 HTTP 403，返回 JSON 错误 `upstream_access_restricted`，看板探测到此类页面时标为“访问受限”。请联系上游站方确认服务范围，原生 JSON 错误仍按原样返回。
 
 **其他**
 - `/ssh/` - WebSSH 的 HTTPS 页面映射，不提供原生 SSH TCP 代理
@@ -88,7 +88,7 @@ curl https://cf.liuass.eu.org/health/json
 
 ## 📊 部署架构
 
-### v1.5.2：代理索引与服务统计
+### v1.5.3：代理索引与服务统计
 
 - `/`：搜索服务名、源站或路径，按 `/` 快速定位，选中规则后可填写资源链接或路径、生成地址并复制。链接在浏览器内生成，不写入存储。手机上可以直接使用生成器中的服务选择框。
 - `/health`：公开只读的服务健康看板，不是管理后台。展示最近的 HTTP 探测（GHCR 使用 GET /v2/，Zhongygod 使用不带密钥的 GET /v1/models，其余使用 HEAD）、平均响应、状态筛选及可选的 30 天历史。普通站点在同一运行实例内复用 60 秒的结果，HTML/JSON 与并发请求共享。GitHub API 正常间隔 15 分钟，403/429 退避至少 30 分钟，遵守更长的 Retry-After 或额度重置时间。绑定 KV 时会跨实例复用 API 的探测时间与结果（键 `health-cache:github-api:v1`，不计入历史）；KV 为最终一致，冷启动并发时不保证全局严格限次。每个节点以 `checkedAt` 和 `nextCheckAt` 表示实际检查和最早复查时间。默认关闭自动刷新；勾选后每次完成 60 秒再刷新，后台标签页暂停。刷新失败保留上一份结果。
@@ -118,7 +118,7 @@ npm run check
 ### 上传验收
 
 1. 打开 `/` 和 `/index.html`（平台可能重定向至首页）。Cloudflare 应显示 17 个示例，复制的域名与当前站点一致。
-2. 检查 `/health`、`/health/json`，版本应为 `1.5.2`、目标数为 23。状态取决于实际网络。5xx 和超时判异常；四个容器仓库 `/v2/` 的 401 及 Zhongygod `/v1/models` 的 401 JSON 是预期认证挑战，仅代表接口可达，不代表付费模型可用；只有健康样本计入可用率。
+2. 检查 `/health`、`/health/json`，版本应为 `1.5.3`、目标数为 23。状态取决于实际网络。5xx 和超时判异常；四个容器仓库 `/v2/` 的 401 及 Zhongygod `/v1/models` 的 401 JSON 是预期认证挑战，仅代表接口可达，不代表付费模型可用；只有健康样本计入可用率。
 3. 对同一公开、可缓存文件连续发送两次普通 GET，查看 `X-Cache-Status`。首次未命中为 `MISS`，写入完成且命中同一缓存时为 `HIT`。非公开响应、携带身份信息、范围请求、带查询串或动态 API 等显示 `BYPASS`。部分预览域名不支持边缘缓存，不能保证第二次必定命中。
 4. 若启用 KV 和 Cron，至少等一个调度周期，确认 Worker 定时日志和 `stats30d.summary.totalChecks` 有更新。没有启用历史记录时可跳过。
 
@@ -208,7 +208,7 @@ crons = ["0 * * * *"]  # 改为每小时
 {
   "status": "degraded",
   "timestamp": "2026-07-01T06:00:00.000Z",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "checks": {
     "targets": [
       {

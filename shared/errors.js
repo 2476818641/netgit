@@ -11,10 +11,17 @@ const messages = {
   504: ['upstream_timeout', '等待上游响应超时']
 };
 
-export function errorResponse(request, status, requestId = crypto.randomUUID()) {
-  const [code, message] = messages[status];
+export function isAccessPage(response) {
+  return response.status === 403 && (response.headers.get('cf-mitigated') === 'challenge' ||
+    /^text\/html(?:\s*;|$)/i.test(response.headers.get('content-type') ?? ''));
+}
+
+const upstreamDenied = ['upstream_access_restricted', '上游站点限制了访问，请联系站方确认服务范围。'];
+
+export function errorResponse(request, status, requestId = crypto.randomUUID(), restricted = false) {
+  const [code, message] = restricted ? upstreamDenied : messages[status];
   const html = request?.headers.get('accept')?.includes('text/html') &&
-    !/^\/health\/json\/?$/.test(new URL(request.url).pathname);
+    !/^\/(?:health\/json\/?$|ai2\/v1(?:\/|$))/.test(new URL(request.url).pathname);
   const headers = new Headers(noStore);
   headers.set('X-Request-Id', requestId);
   headers.set('Content-Type', `${html ? 'text/html' : 'application/json'}; charset=utf-8`);

@@ -65,7 +65,7 @@ function row(t, history) {
   const checked = t.checkedAt ? `<small>探测于 ${dateTime(t.checkedAt)}</small>` : '';
   const next = t.name === 'GitHub' && t.nextCheckAt ? `<small>最早复查 ${dateTime(t.nextCheckAt)}</small>` : '';
   return `<tr data-state="${t.status}" data-type="${esc(t.type)}"><th scope="row">${displayName(t)}<small>${esc(t.url)}</small>${checked}${next}</th>
-    <td>${esc(t.type.toUpperCase())}</td><td><span class="badge ${t.status}">${t.rateLimited ? '降级 · 限流' : states[t.status]}</span></td>
+    <td>${esc(t.type.toUpperCase())}</td><td><span class="badge ${t.status}">${t.accessRestricted ? '访问受限' : t.rateLimited ? '降级 · 限流' : states[t.status]}</span></td>
     <td>${time(t)}</td><td>${esc(t.statusCode ?? '—')}${t.available && t.statusCode === 401 ? ' (预期)' : ''}</td>
     <td>${hasSamples ? `${esc(history.avgLatency)} ms` : '—'}</td><td>${percent(history?.availability)}</td></tr>`;
 }

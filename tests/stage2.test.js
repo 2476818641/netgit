@@ -78,6 +78,33 @@ test('AI routes keep POST bodies and streamed replies on the selected upstream w
   }
 });
 
+test('Zhongygod HTML denials stay 403, never reach API clients as HTML, and never trigger fallback', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('blocked-page', {
+    status: 403, headers: { 'content-type': 'text/html; charset=UTF-8', 'set-cookie': 'unexpected=value' }
+  }));
+  const headers = { accept: 'text/html' };
+  for (const run of platforms) {
+    const res = await run('/ai2/v1/models', { headers });
+    assert.equal(res.status, 403);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    assert.equal(res.headers.get('set-cookie'), null);
+    const { error } = await res.json();
+    assert.equal(error.code, 'upstream_access_restricted');
+    assert.equal(error.requestId, res.headers.get('x-request-id'));
+    const page = await run('/ai2/', { headers });
+    assert.equal(page.status, 403);
+    assert.match(await page.text(), /上游站点限制了访问/);
+  }
+  assert.equal(fetch.mock.callCount(), platforms.length * 2);
+});
+
+test('Zhongygod API errors in JSON pass through unchanged', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ reason: 'model_unavailable' }, { status: 403 }));
+  const response = await worker.fetch(req('/ai2/v1/models'), {});
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { reason: 'model_unavailable' });
+});
+
 test('AI redirects are neither followed nor passed through to clients', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.redirect('https://elsewhere.invalid/', 307));
   const reply = await worker.fetch(req('/ai2/v1/models'), { NETGIT_LOG_LEVEL: 'off' });

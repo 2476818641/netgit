@@ -1,5 +1,6 @@
 import { VERSION } from './runtime.js';
 import { proxyRules } from './config.js';
+import { isAccessPage } from './errors.js';
 
 const github = { name: 'GitHub', url: 'https://api.github.com', type: 'api' };
 const source = (name, prefix, type, path = '/') => {
@@ -74,6 +75,7 @@ export async function checkTargetLatency(target, timeoutMs = 5000) {
       status: available ? 'healthy' : response.status >= 500 ? 'unhealthy' : 'degraded',
       latency,
       statusCode: response.status,
+      ...(target.expectJson && isAccessPage(response) ? { accessRestricted: true } : {}),
       ...(target === github && [403, 429].includes(response.status) ? githubCooldown(response) : {}),
       available
     };

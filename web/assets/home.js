@@ -75,7 +75,8 @@ function choose(card) {
   $('#desc').textContent = ai ? `客户端 Base URL：${location.origin}${card.dataset.prefix}v1` : `${card.title}  ·  ${card.dataset.prefix}`;
   const isUrl = rule.type === 'url';
   target.placeholder = isUrl ? '粘贴资源链接' : '输入源地址或路径';
-  $('#hint').textContent = isUrl ? '仅支持白名单内的域名' : `源站：${rule.target}`;
+  const restriction = card.dataset.prefix === '/ai2/' ? ' · 上游有地区限制' : '';
+  $('#hint').textContent = isUrl ? '仅支持白名单内的域名' : `源站：${rule.target}${restriction}`;
   target.value = card.dataset.example;
   generate();
 }

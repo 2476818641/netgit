@@ -1,5 +1,5 @@
 // Only these settings cross the platform boundary. Never serialize env or bindings.
-export const VERSION = '1.5.2';
+export const VERSION = '1.5.3';
 
 function integer(value, fallback, min, max) {
   if (!/^\d+$/.test(String(value))) return fallback;

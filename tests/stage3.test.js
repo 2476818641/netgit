@@ -120,6 +120,19 @@ test('Zhongygod checks API reachability without a key and rejects HTML challenge
   assert.throws(() => generate('/ai/', 'https://ai.zhongygod.com/v1'));
 });
 
+test('Zhongygod 403 HTML is a reachable but restricted endpoint, not a timeout or a healthy API', async t => {
+  const { checkTargetLatency } = await import('../shared/health-checker.js');
+  t.mock.method(globalThis, 'fetch', async () => new Response('denied', { status: 403, headers: { 'Content-Type': 'text/html' } }));
+  const target = await checkTargetLatency(healthCheckTargets.find(t => t.url === 'https://ai.zhongygod.com/v1/models'));
+  assert.equal(target.accessRestricted, true);
+  assert.equal(target.available, false);
+  assert.equal(target.status, 'degraded');
+  const html = renderHealth({ version: 'test', timestamp: new Date().toISOString(), status: 'degraded',
+    checks: { summary: { total: 1, healthy: 0, degraded: 1, unhealthy: 0 }, targets: [target] } });
+  assert.match(html, /访问受限/);
+  assert.doesNotMatch(html, /连接失败/);
+});
+
 test('GHCR probes its GET endpoint once and releases the response body', async t => {
   const { checkTargetLatency } = await import('../shared/health-checker.js');
   let cancelled = false;
