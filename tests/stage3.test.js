@@ -72,7 +72,7 @@ test('concurrent checks share one fetch; GitHub observes Retry-After across cold
   const kv = { get: async key => records.get(key), put: async (key, value) => records.set(key, value) };
   let github = 0, other = 0;
   t.mock.method(globalThis, 'fetch', async (url, init) => {
-    assert.equal(init.method, 'HEAD');
+    assert.equal(init.method, url === 'https://ghcr.io/v2/' ? 'GET' : 'HEAD');
     if (url === 'https://api.github.com') {
       github++;
       if (github === 1) return new Response(null, { status: 429, headers: { 'Retry-After': '3600' } });
@@ -103,6 +103,18 @@ test('concurrent checks share one fetch; GitHub observes Retry-After across cold
   assert.equal(github, 2);
   assert.equal(fresh.status, 'healthy');
   assert.equal(Date.parse(fresh.nextCheckAt) - Date.parse(fresh.checkedAt), 900_000);
+});
+
+test('GHCR probes its GET endpoint once and releases the response body', async t => {
+  const { checkTargetLatency } = await import('../shared/health-checker.js');
+  let cancelled = false;
+  const fetch = t.mock.method(globalThis, 'fetch', async (_, init) => init.method === 'GET'
+    ? new Response(new ReadableStream({ cancel() { cancelled = true; } }), { status: 401 })
+    : new Response(null, { status: 405 }));
+  const result = await checkTargetLatency(healthCheckTargets.find(t => t.name === 'GHCR'));
+  assert.equal(result.available, true);
+  assert.equal(cancelled, true);
+  assert.equal(fetch.mock.callCount(), 1);
 });
 
 test('403 cooldown never hides denial or mislabels plain forbidden as quota exhaustion', async t => {

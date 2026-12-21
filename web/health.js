@@ -111,6 +111,6 @@ export function renderHealth({ status, checks, stats30d, version, timestamp }) {
       <tbody>${targets.map(t => row(t, stats30d?.targets[t.name])).join('\n')}</tbody></table></div>
       <p hidden id="no-match">没有符合筛选条件的节点。</p>
     </article>
-  </div><p>延迟从服务端发起 HEAD 请求时计算，不代表你的下载速度。四个容器仓库 /v2/ 的 401 认证响应视为正常。</p>
+  </div><p>延迟测量服务端收到响应头所需的时间，不代表下载速度。四个容器仓库 /v2/ 的 401 认证响应视为正常。</p>
 </main></body></html>`;
 }

@@ -19,12 +19,12 @@ export const healthCheckTargets = [
   { name: 'Gitee', url: 'https://gitee.com/', type: 'web' },
   { name: 'CODING', url: 'https://coding.net/', type: 'web' },
   registry('Docker Hub', '/dockerproxy/'),
-  registry('GHCR', '/ghcr/'),
+  { ...registry('GHCR', '/ghcr/'), method: 'GET' }, // GHCR rejects HEAD /v2/ with 405.
   registry('GCR', '/gcr/'),
   registry('Quay.io', '/quay/'),
   source('NPM Registry', '/npm/', 'registry'),
   source('PyPI', '/pypi/', 'registry'),
-  source('Maven Central', '/maven/', 'registry'),
+  source('Maven Central', '/maven/', 'registry', '/junit/junit/maven-metadata.xml'),
   source('jsDelivr CDN', '/jsdelivr/', 'cdn'),
   source('Unpkg CDN', '/unpkg/', 'cdn'),
   { name: 'cdnjs', url: 'https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js', type: 'cdn' },
@@ -54,12 +54,13 @@ export async function checkTargetLatency(target, timeoutMs = 5000) {
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(target.url, {
-      method: 'HEAD',
+      method: target.method ?? 'HEAD',
       headers: { 'User-Agent': `NetGit-Health/${VERSION}` },
       signal: controller.signal
     });
 
     const latency = Date.now() - startTime;
+    if (target.method === 'GET') await response.body?.cancel().catch(() => {});
     const available = response.ok || target.expectedStatuses?.includes(response.status) === true;
 
     return {
