@@ -1,307 +1,68 @@
-// shared/proxy-handler.js
-
-import { handleRequest } from './proxy-logic.js';
-
+import { resolveRoute } from './proxy-logic.js';
+import { checkAllTargets, get30DayStats } from './health-checker.js';
 import { forward } from './transport.js';
+import { errorResponse, noStore, UpstreamError } from './errors.js';
+import { runtimeSettings, logger, VERSION } from './runtime.js';
+import { renderHealth } from '../web/health.js';
 
-const noStore = { 'Cache-Control': 'no-store', 'X-Cache-Status': 'BYPASS' };
-
-export function normalizeRequestHeaders(headers) {
-  const normalized = {};
-  for (const [key, value] of headers.entries()) {
-    const lowerKey = key.toLowerCase();
-    
-    if (lowerKey === 'host') {
-      continue;
-    }
-    
-    if (!lowerKey.startsWith('x-forwarded-') && 
-        !lowerKey.startsWith('cf-') &&
-        lowerKey !== 'cdn-loop') {
-      normalized[key] = value;
-    }
-  }
-  return normalized;
+async function healthResponse(format, kv, settings, log) {
+  const [checks, stats30d] = await Promise.all([
+    checkAllTargets(settings.healthTimeoutMs), get30DayStats(kv, log)
+  ]);
+  const { healthy, unhealthy, total } = checks.summary;
+  const data = {
+    status: healthy === total ? 'healthy' : unhealthy === total ? 'unhealthy' : 'degraded',
+    timestamp: new Date().toISOString(),
+    uptime: typeof process !== 'undefined' && process.uptime ? process.uptime() : 'N/A',
+    service: 'NetGit Proxy Service', version: VERSION, checks, stats30d
+  };
+  if (format === 'json') return Response.json(data, { headers: noStore });
+  return new Response(renderHealth(data), { headers: { ...noStore, 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
-export async function proxyWithCache(request, cacheManager = null, KV = null, ctx = null) {
-  const result = await handleRequest(request, KV);
-
-  switch (result.status) {
-    case 'health': {
-      // JSON 格式输出
-      if (result.format === 'json') {
-        return new Response(JSON.stringify(result.data, null, 2), {
-          status: 200,
-          headers: {
-            'Content-Type': 'application/json',
-            ...noStore
-          }
-        });
-      }
-
-      // 人类可读的 HTML 格式输出
-      const data = result.data;
-      const overallStatus = data.status;
-      const statusEmoji = overallStatus === 'healthy' ? '✅' : overallStatus === 'degraded' ? '⚠️' : '❌';
-      const statusColor = overallStatus === 'healthy' ? '#4caf50' : overallStatus === 'degraded' ? '#ff9800' : '#f44336';
-
-      let targetsHtml = '';
-      data.checks.targets.forEach(target => {
-        const targetEmoji = target.status === 'healthy' ? '✅' : target.status === 'degraded' ? '⚠️' : '❌';
-        const latencyText = target.latency === 'timeout' ? '超时' : target.latency + 'ms';
-        const latencyColor = target.latency === 'timeout' ? '#f44336' :
-                            target.latency < 200 ? '#4caf50' :
-                            target.latency < 500 ? '#ff9800' : '#f44336';
-
-        // 获取30天统计数据
-        let stats30dCell = '-';
-        if (data.stats30d && data.stats30d.targets[target.name]) {
-          const stats = data.stats30d.targets[target.name];
-          stats30dCell = '<div style="font-size: 0.85rem;">' +
-            '<div>平均: <strong>' + stats.avgLatency + 'ms</strong></div>' +
-            '<div>可用率: <strong style="color: ' + (stats.availability >= 99 ? '#4caf50' : stats.availability >= 95 ? '#ff9800' : '#f44336') + ';">' + stats.availability + '%</strong></div>' +
-            '</div>';
-        }
-
-        targetsHtml += '<tr>' +
-          '<td>' + targetEmoji + ' ' + target.name + '</td>' +
-          '<td><span class="badge badge-' + target.type + '">' + target.type + '</span></td>' +
-          '<td style="color: ' + latencyColor + '; font-weight: bold;">' + latencyText + '</td>' +
-          '<td>' + stats30dCell + '</td>' +
-          '<td>' + (target.statusCode || '-') + '</td>' +
-          '<td><code class="url-code">' + target.url + '</code></td>' +
-        '</tr>';
-      });
-
-      // 生成统计摘要信息
-      let statsInfoHtml = '';
-      if (data.stats30d) {
-        statsInfoHtml = '<div style="background: #e3f2fd; padding: 1rem; border-radius: 8px; margin-bottom: 1.5rem;">' +
-          '<p style="color: #1976d2; margin: 0;"><strong>📊 30天统计数据</strong>：基于 ' + data.stats30d.summary.totalChecks + ' 次检查（' + data.stats30d.summary.daysWithData + ' 天有数据）</p>' +
-        '</div>';
-      }
-
-      const html = '<!DOCTYPE html>' +
-'<html lang="zh-CN">' +
-'<head>' +
-'    <meta charset="UTF-8">' +
-'    <meta name="viewport" content="width=device-width, initial-scale=1.0">' +
-'    <title>健康检查 - NetGit 代理服务</title>' +
-'    <style>' +
-'        * { margin: 0; padding: 0; box-sizing: border-box; }' +
-'        body {' +
-'            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;' +
-'            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);' +
-'            padding: 2rem;' +
-'            min-height: 100vh;' +
-'        }' +
-'        .container {' +
-'            max-width: 1200px;' +
-'            margin: 0 auto;' +
-'            background: white;' +
-'            border-radius: 16px;' +
-'            box-shadow: 0 20px 60px rgba(0,0,0,0.3);' +
-'            overflow: hidden;' +
-'        }' +
-'        .header {' +
-'            background: ' + statusColor + ';' +
-'            color: white;' +
-'            padding: 2rem;' +
-'            text-align: center;' +
-'        }' +
-'        .header h1 {' +
-'            font-size: 2.5rem;' +
-'            margin-bottom: 0.5rem;' +
-'        }' +
-'        .status-emoji {' +
-'            font-size: 4rem;' +
-'            margin-bottom: 1rem;' +
-'        }' +
-'        .header p {' +
-'            opacity: 0.9;' +
-'            font-size: 1.1rem;' +
-'        }' +
-'        .stats {' +
-'            display: grid;' +
-'            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));' +
-'            gap: 1rem;' +
-'            padding: 2rem;' +
-'            background: #f5f5f5;' +
-'        }' +
-'        .stat-card {' +
-'            background: white;' +
-'            padding: 1.5rem;' +
-'            border-radius: 8px;' +
-'            text-align: center;' +
-'            box-shadow: 0 2px 8px rgba(0,0,0,0.1);' +
-'        }' +
-'        .stat-label {' +
-'            color: #666;' +
-'            font-size: 0.9rem;' +
-'            margin-bottom: 0.5rem;' +
-'        }' +
-'        .stat-value {' +
-'            font-size: 2rem;' +
-'            font-weight: bold;' +
-'            color: #333;' +
-'        }' +
-'        .content {' +
-'            padding: 2rem;' +
-'        }' +
-'        h2 {' +
-'            color: #333;' +
-'            margin-bottom: 1.5rem;' +
-'            font-size: 1.8rem;' +
-'        }' +
-'        table {' +
-'            width: 100%;' +
-'            border-collapse: collapse;' +
-'            background: white;' +
-'            border-radius: 8px;' +
-'            overflow: hidden;' +
-'            box-shadow: 0 2px 8px rgba(0,0,0,0.1);' +
-'        }' +
-'        th {' +
-'            background: #667eea;' +
-'            color: white;' +
-'            padding: 1rem;' +
-'            text-align: left;' +
-'            font-weight: 600;' +
-'        }' +
-'        td {' +
-'            padding: 1rem;' +
-'            border-bottom: 1px solid #eee;' +
-'        }' +
-'        tr:last-child td {' +
-'            border-bottom: none;' +
-'        }' +
-'        tr:hover {' +
-'            background: #f9f9f9;' +
-'        }' +
-'        .badge {' +
-'            display: inline-block;' +
-'            padding: 0.25rem 0.75rem;' +
-'            border-radius: 12px;' +
-'            font-size: 0.85rem;' +
-'            font-weight: 600;' +
-'        }' +
-'        .badge-api { background: #e3f2fd; color: #1976d2; }' +
-'        .badge-cdn { background: #f3e5f5; color: #7b1fa2; }' +
-'        .badge-registry { background: #e8f5e9; color: #388e3c; }' +
-'        .url-code {' +
-'            font-family: "SF Mono", "Menlo", "Consolas", monospace;' +
-'            font-size: 0.85rem;' +
-'            color: #666;' +
-'            word-break: break-all;' +
-'        }' +
-'        .footer {' +
-'            text-align: center;' +
-'            padding: 1.5rem;' +
-'            color: #666;' +
-'            font-size: 0.9rem;' +
-'            border-top: 1px solid #eee;' +
-'        }' +
-'        .footer a {' +
-'            color: #667eea;' +
-'            text-decoration: none;' +
-'        }' +
-'        .footer a:hover {' +
-'            text-decoration: underline;' +
-'        }' +
-'        @media (max-width: 768px) {' +
-'            body { padding: 1rem; }' +
-'            .header h1 { font-size: 1.8rem; }' +
-'            .stats { grid-template-columns: 1fr; }' +
-'            table { font-size: 0.9rem; }' +
-'            th, td { padding: 0.75rem; }' +
-'        }' +
-'    </style>' +
-'</head>' +
-'<body>' +
-'    <div class="container">' +
-'        <div class="header">' +
-'            <div class="status-emoji">' + statusEmoji + '</div>' +
-'            <h1>服务状态: ' + (overallStatus === 'healthy' ? '正常运行' : overallStatus === 'degraded' ? '部分降级' : '服务异常') + '</h1>' +
-'            <p>NetGit 代理服务健康检查报告</p>' +
-'            <p style="font-size: 0.9rem; margin-top: 0.5rem;">' + data.timestamp + '</p>' +
-'        </div>' +
-'        <div class="stats">' +
-'            <div class="stat-card">' +
-'                <div class="stat-label">总计检查项</div>' +
-'                <div class="stat-value">' + data.checks.summary.total + '</div>' +
-'            </div>' +
-'            <div class="stat-card">' +
-'                <div class="stat-label">✅ 健康</div>' +
-'                <div class="stat-value" style="color: #4caf50;">' + data.checks.summary.healthy + '</div>' +
-'            </div>' +
-'            <div class="stat-card">' +
-'                <div class="stat-label">⚠️ 降级</div>' +
-'                <div class="stat-value" style="color: #ff9800;">' + data.checks.summary.degraded + '</div>' +
-'            </div>' +
-'            <div class="stat-card">' +
-'                <div class="stat-label">❌ 异常</div>' +
-'                <div class="stat-value" style="color: #f44336;">' + data.checks.summary.unhealthy + '</div>' +
-'            </div>' +
-'        </div>' +
-'        <div class="content">' +
-            statsInfoHtml +
-'            <h2>🎯 目标服务延迟检测</h2>' +
-'            <table>' +
-'                <thead>' +
-'                    <tr>' +
-'                        <th>服务名称</th>' +
-'                        <th>类型</th>' +
-'                        <th>实时延迟</th>' +
-'                        <th>30天统计</th>' +
-'                        <th>状态码</th>' +
-'                        <th>目标地址</th>' +
-'                    </tr>' +
-'                </thead>' +
-'                <tbody>' +
-                    targetsHtml +
-'                </tbody>' +
-'            </table>' +
-'        </div>' +
-'        <div class="footer">' +
-'            <p>🚀 <strong>NetGit Proxy Service</strong> v' + data.version + '</p>' +
-'            <p style="margin-top: 0.5rem;">' +
-'                <a href="/health/json" target="_blank">查看 JSON 格式</a> |' +
-'                <a href="/" target="_blank">返回首页</a>' +
-'            </p>' +
-'        </div>' +
-'    </div>' +
-'</body>' +
-'</html>';
-
-      return new Response(html, {
-        status: 200,
-        headers: {
-          'Content-Type': 'text/html; charset=utf-8',
-          ...noStore
-        }
-      });
+async function dispatch(request, route, options, settings, log, fail) {
+  switch (route.type) {
+    case 'asset': {
+      if (!options.assets) return fail(404);
+      if (!['GET', 'HEAD'].includes(request.method)) return fail(405);
+      const asset = await options.assets.fetch(request);
+      return asset.status === 404 ? fail(404) : asset;
     }
-
-    case 'proxy': {
-      return forward(request, result.targetUrl, normalizeRequestHeaders(request.headers), cacheManager, ctx);
-    }
-
-    case 'error': {
-      return new Response(result.message, { 
-        status: result.statusCode,
-        headers: noStore
+    case 'health':
+      if (!['GET', 'HEAD'].includes(request.method)) return fail(405);
+      return healthResponse(route.format, options.kv, settings, log);
+    case 'proxy':
+      return forward(request, route.targetUrl, {
+        cache: route.cacheable && settings.cacheSeconds ? options.cache : null,
+        ctx: options.ctx, settings, log, node: options.node
       });
-    }
-
-    case 'not_found':
-    default: {
-      return new Response('Not Found: No matching proxy rule.', { 
-        status: 404,
-        headers: noStore
-      });
-    }
+    default:
+      return fail(route.status);
   }
 }
 
-export default proxyWithCache;
+// One boundary for all public routes. Only rule prefixes (never URLs, request
+// bodies, exception messages or headers) are included in application logs.
+export async function serveRequest(request, options = {}) {
+  const start = Date.now();
+  const settings = runtimeSettings(options.env);
+  const requestId = crypto.randomUUID();
+  const log = logger(options.platform ?? 'local', settings.logLevel, requestId);
+  const fail = status => errorResponse(request, status, requestId);
+  let route, response;
+  try {
+    route = resolveRoute(new URL(request.url));
+    response = await dispatch(request, route, options, settings, log, fail);
+  } catch (error) {
+    response = fail(error instanceof UpstreamError ? error.status : 500);
+  }
+  const headers = new Headers(response.headers);
+  headers.set('X-Request-Id', requestId);
+  log('request', {
+    route: route?.prefix || 'unknown', method: request.method, status: response.status,
+    cache: headers.get('X-Cache-Status') || 'BYPASS', durationMs: Date.now() - start
+  }, response.status >= 500);
+  return new Response(request.method === 'HEAD' ? null : response.body, {
+    status: response.status, statusText: response.statusText, headers
+  });
+}

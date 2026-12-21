@@ -1,161 +1,48 @@
-const proxyRules = {
-  '/ghproxy/': {
-    type: 'url',
-    allowedDomains: [
-      'github.com',
-      'raw.githubusercontent.com',
-      'user-images.githubusercontent.com',
-      'avatars.githubusercontent.com',
-      'objects.githubusercontent.com',
-      'gist.github.com',
-      'github.githubassets.com'
-    ]
-  },
-  '/dockerproxy/': {
-    type: 'path',
-    target: 'https://registry-1.docker.io'
-  },
-  '/ai/': {
-    type: 'path',
-    target: 'https://ai.zyyun.xyz'
-  },
-  '/catbox/': {
-    type: 'path',
-    target: 'https://files.catbox.moe'
-  },
-  '/ssh/': {
-    type: 'host',
-    target: 'subsequent-ardelle-bbttca23-472bd3ef.koyeb.app'
-  }
-};
-
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { serveRequest } from '../../../shared/proxy-handler.js';
+import { errorResponse } from '../../../shared/errors.js';
+import { logger, runtimeSettings } from '../../../shared/runtime.js';
 import CacheManager from '../../../shared/cache-manager.js';
-import { forward } from '../../../shared/transport.js';
 
-const vercelCache = new CacheManager();
+const cache = new CacheManager();
+export const config = { api: { bodyParser: false } };
 
-function getSingleHeaderValue(value) {
-  if (Array.isArray(value)) return value[0];
-  return value;
-}
-
-function normalizeRequestHeaders(headers) {
-  const normalized = {};
-  for (const [key, value] of headers.entries()) {
-    const lowerKey = key.toLowerCase();
-    if (lowerKey === 'host') continue;
-    if (!lowerKey.startsWith('x-forwarded-') && !lowerKey.startsWith('cf-') && lowerKey !== 'cdn-loop') {
-      normalized[key] = value;
-    }
-  }
-  return normalized;
-}
-
-function resolveTargetUrl(requestUrl) {
-  const url = new URL(requestUrl);
-  const path = url.pathname;
-
-  for (const prefix in proxyRules) {
-    if (!path.startsWith(prefix)) continue;
-
-    const rule = proxyRules[prefix];
-    let targetUrlStr = '';
-
-    if (rule.type === 'path') {
-      const subpath = path.substring(prefix.length);
-      targetUrlStr = `${rule.target}/${subpath}${url.search}`;
-    } else if (rule.type === 'url') {
-      targetUrlStr = path.substring(prefix.length);
-      if (url.search) targetUrlStr += url.search;
-      if (!/^https?:\/\//i.test(targetUrlStr)) {
-        targetUrlStr = `https://${targetUrlStr}`;
-      }
-
-      let targetDomain;
-      try {
-        targetDomain = new URL(targetUrlStr).hostname;
-      } catch {
-        return { error: { status: 400, message: 'Bad Request: Invalid target URL.' } };
-      }
-
-      const allowed = rule.allowedDomains.some((domain) => targetDomain === domain || targetDomain.endsWith(`.${domain}`));
-      if (!allowed) {
-        return { error: { status: 403, message: 'Forbidden: Domain not allowed for this proxy.' } };
-      }
-    } else if (rule.type === 'host') {
-      const subpath = path.substring(prefix.length);
-      const targetProtocol = rule.target.startsWith('http') ? '' : 'https://';
-      targetUrlStr = `${targetProtocol}${rule.target}/${subpath}${url.search}`;
-    }
-
-    if (targetUrlStr) {
-      return { targetUrl: targetUrlStr };
-    }
-  }
-
-  return { error: { status: 404, message: 'Not Found: No matching proxy rule.' } };
-}
-
-async function readRawBody(req) {
-  const chunks = [];
-  for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  }
-  return Buffer.concat(chunks);
-}
-
-function toWebRequest(req) {
-  const proto = (getSingleHeaderValue(req.headers['x-forwarded-proto']) || 'https').split(',')[0].trim();
-  const host = (getSingleHeaderValue(req.headers['x-forwarded-host']) || req.headers.host || 'localhost').split(',')[0].trim();
-  const rawUrl = req.url || '/';
-  const rewrittenPath = rawUrl.startsWith('/api/proxy/') ? rawUrl.slice('/api/proxy'.length) : rawUrl;
-  const requestUrl = `${proto}://${host}${rewrittenPath}`;
-
+function toRequest(req) {
   const headers = new Headers();
-  for (const [key, value] of Object.entries(req.headers || {})) {
-    if (typeof value === 'undefined') continue;
-    headers.set(key, Array.isArray(value) ? value.join(', ') : String(value));
+  for (const [key, value] of Object.entries(req.headers)) {
+    if (value !== undefined) headers.set(key, Array.isArray(value) ? value.join(', ') : value);
   }
-
-  return { requestUrl, headers };
-}
-
-async function proxyRequest(request) {
-  const resolved = resolveTargetUrl(request.url);
-  if (resolved.error) {
-    return new Response(resolved.error.message, {
-      status: resolved.error.status,
-      headers: { 'Cache-Control': 'no-store', 'X-Cache-Status': 'BYPASS' }
-    });
+  // Depending on the runtime req.url may already be the original client URL.
+  const path = (req.url || '/').replace(/^\/api\/proxy\//, '/');
+  const url = `https://${headers.get('host') || 'localhost'}${path}`;
+  const method = req.method || 'GET';
+  const init = { method, headers };
+  if (method !== 'GET' && method !== 'HEAD') {
+    init.body = Readable.toWeb(req);
+    init.duplex = 'half';
   }
-
-  return forward(request, resolved.targetUrl, normalizeRequestHeaders(request.headers), vercelCache);
+  return new Request(url, init);
 }
 
 export default async function handler(req, res) {
+  let request;
+  try { request = toRequest(req); } catch { /* malformed input */ }
+  const response = request
+    ? await serveRequest(request, { platform: 'vercel', env: process.env, cache, node: true })
+    : errorResponse(null, 400);
+  res.statusCode = response.status;
+  response.headers.forEach((value, key) => {
+    if (key !== 'set-cookie') res.setHeader(key, value);
+  });
+  const cookies = response.headers.getSetCookie();
+  if (cookies.length) res.setHeader('Set-Cookie', cookies);
+  if (!response.body) return res.end();
   try {
-    const method = req.method || 'GET';
-    const { requestUrl, headers } = toWebRequest(req);
-    const init = { method, headers };
-
-    if (method !== 'GET' && method !== 'HEAD') {
-      const body = await readRawBody(req);
-      if (body.length > 0) init.body = body;
-    }
-
-    const request = new Request(requestUrl, init);
-    const response = await proxyRequest(request);
-    const body = Buffer.from(await response.arrayBuffer());
-
-    res.status(response.status);
-    response.headers.forEach((value, key) => res.setHeader(key, value));
-    res.send(body);
-  } catch (error) {
-    res.status(500).json({
-      error: 'Internal Server Error',
-      message: error?.message || 'Unknown error'
-    });
+    await pipeline(Readable.fromWeb(response.body), res);
+  } catch {
+    const log = logger('vercel', runtimeSettings(process.env).logLevel, response.headers.get('x-request-id'));
+    log('stream_interrupted', {}, true);
+    if (!res.destroyed) res.destroy();
   }
 }
-
-export const config = { api: { bodyParser: false } };

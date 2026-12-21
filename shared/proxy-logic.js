@@ -1,93 +1,39 @@
 import { proxyRules } from './config.js';
-import { checkAllTargets, get30DayStats } from './health-checker.js';
 
-export async function handleRequest(request, KV = null) {
-    const url = new URL(request.url);
-    const path = url.pathname;
+const routes = Object.entries(proxyRules).sort(([a], [b]) => b.length - a.length);
+const allowed = (host, rule) => rule.allowedDomains.some(domain => host === domain || host.endsWith(`.${domain}`));
 
-    // 对规则按前缀长度降序排序，确保更长的路径优先匹配
-    const sortedPrefixes = Object.keys(proxyRules).sort((a, b) => b.length - a.length);
-
-    for (const prefix of sortedPrefixes) {
-        if (path.startsWith(prefix)) {
-            const rule = proxyRules[prefix];
-            let targetUrlStr;
-
-            // 健康检查端点
-            if (rule.type === 'health') {
-                if (path !== prefix && path !== prefix + '/') continue;
-                const checkResults = await checkAllTargets();
-                const uptime = typeof process !== 'undefined' && process.uptime ? process.uptime() : 'N/A';
-
-                // 获取30天统计数据
-                const stats30d = await get30DayStats(KV);
-
-                const healthData = {
-                    status: checkResults.summary.healthy === checkResults.summary.total ? 'healthy' :
-                            checkResults.summary.unhealthy === checkResults.summary.total ? 'unhealthy' : 'degraded',
-                    timestamp: new Date().toISOString(),
-                    uptime: uptime,
-                    service: 'NetGit Proxy Service',
-                    version: '1.3.0',
-                    checks: checkResults,
-                    stats30d: stats30d
-                };
-
-                return {
-                    status: 'health',
-                    format: rule.format || 'json',
-                    data: healthData
-                };
-            }
-
-            if (rule.type === 'path') {
-                const subpath = path.substring(prefix.length);
-                targetUrlStr = `${rule.target}/${subpath}${url.search}`;
-            } else if (rule.type === 'url') {
-                targetUrlStr = path.substring(prefix.length);
-                if (url.search) {
-                    targetUrlStr += url.search;
-                }
-                // Allow scheme-less URLs like github.com/owner/repo
-                if (!/^https?:\/\//i.test(targetUrlStr)) {
-                    targetUrlStr = `https://${targetUrlStr}`;
-                }
-                try {
-                    let targetDomain = new URL(targetUrlStr).hostname;
-                    // 检查目标域名是否在白名单中（完全匹配或作为子域名）
-                    const isAllowed = rule.allowedDomains.some(domain => {
-                        return targetDomain === domain ||
-                               targetDomain.endsWith('.' + domain);
-                    });
-
-                    if (!isAllowed) {
-                        return {
-                            status: 'error',
-                            message: 'Forbidden: Domain not allowed for this proxy.',
-                            statusCode: 403
-                        };
-                    }
-                } catch (e) {
-                    return {
-                        status: 'error',
-                        message: 'Bad Request: Invalid target URL.',
-                        statusCode: 400
-                    };
-                }
-            } else if (rule.type === 'host') {
-                const subpath = path.substring(prefix.length);
-                const targetProtocol = rule.target.startsWith('http') ? '' : 'https://';
-                targetUrlStr = `${targetProtocol}${rule.target}/${subpath}${url.search}`;
-            }
-
-            if (targetUrlStr) {
-                return {
-                    status: 'proxy',
-                    targetUrl: targetUrlStr
-                };
-            }
-        }
+// Pure routing: no upstream requests, KV access or platform-specific rewrites.
+export function resolveRoute(url) {
+  const path = url.pathname;
+  for (const [prefix, rule] of routes) {
+    if (rule.type === 'health') {
+      if (path === prefix || path === `${prefix}/`) return { type: 'health', prefix, format: rule.format };
+      continue;
     }
-
-    return { status: 'not_found' };
+    if (!path.startsWith(prefix)) continue;
+    const rest = path.slice(prefix.length);
+    let targetUrl;
+    if (rule.type === 'url') {
+      const hasScheme = /^https?:\/\//i.test(rest);
+      // Root URLs share their namespace with local files, unlike /ghproxy/.
+      if (prefix === '/' && !hasScheme && !allowed(rest.split(/[/:]/, 1)[0].toLowerCase(), rule)) {
+        return { type: 'asset', prefix: 'static' };
+      }
+      let target;
+      try {
+        target = new URL(`${hasScheme ? '' : 'https://'}${rest}${url.search}`);
+      } catch {
+        return { type: 'error', prefix, status: 400 };
+      }
+      if (target.username || target.password) return { type: 'error', prefix, status: 400 };
+      if (!allowed(target.hostname, rule)) return { type: 'error', prefix, status: 403 };
+      targetUrl = target.href;
+    } else {
+      const base = rule.type === 'host' && !/^https?:\/\//i.test(rule.target) ? `https://${rule.target}` : rule.target;
+      targetUrl = `${base}/${rest}${url.search}`;
+    }
+    return { type: 'proxy', prefix, targetUrl, cacheable: rule.cache === true };
+  }
+  return { type: 'error', prefix: 'unknown', status: 404 };
 }

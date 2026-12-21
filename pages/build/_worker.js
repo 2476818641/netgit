@@ -20,6 +20,7 @@ var proxyRules = {
   },
   "/ghproxy/": {
     type: "url",
+    cache: true,
     description: "GitHub 资源代理",
     examplePath: "https://github.com/louislam/uptime-kuma/archive/refs/tags/2.0.2.zip",
     allowedDomains: [
@@ -36,6 +37,7 @@ var proxyRules = {
   },
   "/gitlab/": {
     type: "url",
+    cache: true,
     description: "GitLab 资源代理",
     examplePath: "https://gitlab.com/username/project/-/archive/main/project-main.zip",
     allowedDomains: ["gitlab.com", "gitlab.io"]
@@ -66,42 +68,49 @@ var proxyRules = {
   },
   "/npm/": {
     type: "path",
+    cache: true,
     target: "https://registry.npmjs.org",
     description: "NPM 包注册表代理",
     examplePath: "vue"
   },
   "/pypi/": {
     type: "path",
+    cache: true,
     target: "https://pypi.org",
     description: "PyPI Python 包代理",
     examplePath: "simple/pip/"
   },
   "/maven/": {
     type: "path",
+    cache: true,
     target: "https://repo1.maven.org/maven2",
     description: "Maven Central 仓库代理",
     examplePath: "org/springframework/spring-core/"
   },
   "/jsdelivr/": {
     type: "path",
+    cache: true,
     target: "https://cdn.jsdelivr.net",
     description: "jsDelivr CDN 代理",
     examplePath: "npm/vue@3/dist/vue.global.js"
   },
   "/unpkg/": {
     type: "path",
+    cache: true,
     target: "https://unpkg.com",
     description: "Unpkg CDN 代理",
     examplePath: "vue@3/dist/vue.global.js"
   },
   "/imgur/": {
     type: "path",
+    cache: true,
     target: "https://i.imgur.com",
     description: "Imgur 图片代理",
     examplePath: "abc123.jpg"
   },
   "/catbox/": {
     type: "path",
+    cache: true,
     target: "https://files.catbox.moe",
     description: "Catbox.moe 文件代理",
     examplePath: "yqh1it.png"
@@ -150,6 +159,65 @@ var proxyRules = {
   }
 };
 
+// ../shared/proxy-logic.js
+var routes = Object.entries(proxyRules).sort(([a], [b]) => b.length - a.length);
+var allowed = (host, rule) => rule.allowedDomains.some((domain) => host === domain || host.endsWith(`.${domain}`));
+function resolveRoute(url) {
+  const path = url.pathname;
+  for (const [prefix, rule] of routes) {
+    if (rule.type === "health") {
+      if (path === prefix || path === `${prefix}/`) return { type: "health", prefix, format: rule.format };
+      continue;
+    }
+    if (!path.startsWith(prefix)) continue;
+    const rest = path.slice(prefix.length);
+    let targetUrl;
+    if (rule.type === "url") {
+      const hasScheme = /^https?:\/\//i.test(rest);
+      if (prefix === "/" && !hasScheme && !allowed(rest.split(/[/:]/, 1)[0].toLowerCase(), rule)) {
+        return { type: "asset", prefix: "static" };
+      }
+      let target;
+      try {
+        target = new URL(`${hasScheme ? "" : "https://"}${rest}${url.search}`);
+      } catch {
+        return { type: "error", prefix, status: 400 };
+      }
+      if (target.username || target.password) return { type: "error", prefix, status: 400 };
+      if (!allowed(target.hostname, rule)) return { type: "error", prefix, status: 403 };
+      targetUrl = target.href;
+    } else {
+      const base = rule.type === "host" && !/^https?:\/\//i.test(rule.target) ? `https://${rule.target}` : rule.target;
+      targetUrl = `${base}/${rest}${url.search}`;
+    }
+    return { type: "proxy", prefix, targetUrl, cacheable: rule.cache === true };
+  }
+  return { type: "error", prefix: "unknown", status: 404 };
+}
+
+// ../shared/runtime.js
+var VERSION = "1.4.0";
+function integer(value, fallback, min, max) {
+  if (!/^\d+$/.test(String(value))) return fallback;
+  const n = Number(value);
+  return n >= min && n <= max ? n : fallback;
+}
+function runtimeSettings(env = {}) {
+  return {
+    timeoutMs: integer(env.NETGIT_UPSTREAM_TIMEOUT_MS, 3e4, 1e3, 55e3),
+    healthTimeoutMs: integer(env.NETGIT_HEALTH_TIMEOUT_MS, 5e3, 500, 15e3),
+    cacheSeconds: integer(env.NETGIT_CACHE_SECONDS, 300, 0, 3600),
+    logLevel: ["off", "error", "info"].includes(env.NETGIT_LOG_LEVEL) ? env.NETGIT_LOG_LEVEL : "error"
+  };
+}
+function logger(platform, level, requestId) {
+  return (event, fields = {}, failed = false) => {
+    if (level === "off" || !failed && level !== "info") return;
+    const record = { event, level: failed ? "error" : "info", platform, version: VERSION, requestId, ...fields };
+    console[failed ? "error" : "log"](JSON.stringify(record));
+  };
+}
+
 // ../shared/health-checker.js
 var healthCheckTargets = [
   { name: "GitHub", url: "https://api.github.com", type: "api" },
@@ -162,14 +230,14 @@ var healthCheckTargets = [
   { name: "Unpkg CDN", url: "https://unpkg.com", type: "cdn" },
   { name: "AI API 聚合", url: "https://ai.zyyun.xyz", type: "api" }
 ];
-async function checkTargetLatency(target) {
+async function checkTargetLatency(target, timeoutMs = 5e3) {
   const startTime = Date.now();
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 5e3);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(target.url, {
       method: "HEAD",
-      headers: { "User-Agent": "NetGit-Health/1.3" },
+      headers: { "User-Agent": `NetGit-Health/${VERSION}` },
       signal: controller.signal
     });
     const latency = Date.now() - startTime;
@@ -191,16 +259,16 @@ async function checkTargetLatency(target) {
       url: target.url,
       status: "unhealthy",
       latency: controller.signal.aborted ? "timeout" : latency,
-      error: error.message,
+      error: controller.signal.aborted ? "timeout" : "connection_failed",
       available: false
     };
   } finally {
     clearTimeout(timeoutId);
   }
 }
-async function checkAllTargets() {
+async function checkAllTargets(timeoutMs) {
   const results = await Promise.all(
-    healthCheckTargets.map((target) => checkTargetLatency(target))
+    healthCheckTargets.map((target) => checkTargetLatency(target, timeoutMs))
   );
   const summary = {
     total: results.length,
@@ -227,8 +295,7 @@ async function saveHealthCheckToKV(KV, checkResults) {
     });
     await updateDailyStats(KV, dateKey, checkResults);
     return recordKey;
-  } catch (error) {
-    console.error("Failed to save to KV:", error);
+  } catch {
     return null;
   }
 }
@@ -273,7 +340,7 @@ async function updateDailyStats(KV, dateKey, checkResults) {
     throw new Error("Failed to update daily stats", { cause: error });
   }
 }
-async function get30DayStats(KV) {
+async function get30DayStats(KV, log) {
   if (!KV) return null;
   const results = {
     period: "30d",
@@ -334,89 +401,52 @@ async function get30DayStats(KV) {
       delete target.latencyCount;
     });
     return results;
-  } catch (error) {
-    console.error("Failed to get 30-day stats:", error);
+  } catch {
+    log?.("kv_read_failed", {}, true);
     return null;
   }
 }
 
-// ../shared/proxy-logic.js
-async function handleRequest(request, KV = null) {
-  const url = new URL(request.url);
-  const path = url.pathname;
-  const sortedPrefixes = Object.keys(proxyRules).sort((a, b) => b.length - a.length);
-  for (const prefix of sortedPrefixes) {
-    if (path.startsWith(prefix)) {
-      const rule = proxyRules[prefix];
-      let targetUrlStr;
-      if (rule.type === "health") {
-        if (path !== prefix && path !== prefix + "/") continue;
-        const checkResults = await checkAllTargets();
-        const uptime = typeof process !== "undefined" && process.uptime ? process.uptime() : "N/A";
-        const stats30d = await get30DayStats(KV);
-        const healthData = {
-          status: checkResults.summary.healthy === checkResults.summary.total ? "healthy" : checkResults.summary.unhealthy === checkResults.summary.total ? "unhealthy" : "degraded",
-          timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-          uptime,
-          service: "NetGit Proxy Service",
-          version: "1.3.0",
-          checks: checkResults,
-          stats30d
-        };
-        return {
-          status: "health",
-          format: rule.format || "json",
-          data: healthData
-        };
-      }
-      if (rule.type === "path") {
-        const subpath = path.substring(prefix.length);
-        targetUrlStr = `${rule.target}/${subpath}${url.search}`;
-      } else if (rule.type === "url") {
-        targetUrlStr = path.substring(prefix.length);
-        if (url.search) {
-          targetUrlStr += url.search;
-        }
-        if (!/^https?:\/\//i.test(targetUrlStr)) {
-          targetUrlStr = `https://${targetUrlStr}`;
-        }
-        try {
-          let targetDomain = new URL(targetUrlStr).hostname;
-          const isAllowed = rule.allowedDomains.some((domain) => {
-            return targetDomain === domain || targetDomain.endsWith("." + domain);
-          });
-          if (!isAllowed) {
-            return {
-              status: "error",
-              message: "Forbidden: Domain not allowed for this proxy.",
-              statusCode: 403
-            };
-          }
-        } catch (e) {
-          return {
-            status: "error",
-            message: "Bad Request: Invalid target URL.",
-            statusCode: 400
-          };
-        }
-      } else if (rule.type === "host") {
-        const subpath = path.substring(prefix.length);
-        const targetProtocol = rule.target.startsWith("http") ? "" : "https://";
-        targetUrlStr = `${targetProtocol}${rule.target}/${subpath}${url.search}`;
-      }
-      if (targetUrlStr) {
-        return {
-          status: "proxy",
-          targetUrl: targetUrlStr
-        };
-      }
-    }
-  }
-  return { status: "not_found" };
+// ../web/error.js
+function renderError(status, message, id) {
+  return `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${status} · NetGit</title><link rel="stylesheet" href="/assets/home.css"></head>
+<body><main class="container"><h1>${status} · ${message}</h1>
+<p>请检查地址，或稍后重试。反馈问题时可提供下方请求编号。</p>
+<p>请求编号：<code>${id}</code></p><p><a href="/">返回首页</a> · <a href="/health">查看服务状态</a></p>
+</main></body></html>`;
 }
 
+// ../shared/errors.js
+var noStore = { "Cache-Control": "no-store", "X-Cache-Status": "BYPASS" };
+var messages = {
+  400: ["invalid_request", "请求地址或格式无效"],
+  403: ["domain_not_allowed", "目标域名不在允许列表中"],
+  404: ["not_found", "未找到对应资源"],
+  405: ["method_not_allowed", "此地址不支持该请求方法"],
+  500: ["internal_error", "服务暂时无法处理请求"],
+  502: ["upstream_error", "无法连接上游服务"],
+  504: ["upstream_timeout", "等待上游响应超时"]
+};
+function errorResponse(request, status, requestId = crypto.randomUUID()) {
+  const [code, message] = messages[status];
+  const html = request?.headers.get("accept")?.includes("text/html") && !/^\/health\/json\/?$/.test(new URL(request.url).pathname);
+  const headers = new Headers(noStore);
+  headers.set("X-Request-Id", requestId);
+  headers.set("Content-Type", `${html ? "text/html" : "application/json"}; charset=utf-8`);
+  if (status === 405) headers.set("Allow", "GET, HEAD");
+  const body = html ? renderError(status, message, requestId) : JSON.stringify({ error: { status, code, message, requestId } });
+  return new Response(request?.method === "HEAD" ? null : body, { status, headers });
+}
+var UpstreamError = class extends Error {
+  constructor(timedOut) {
+    super(timedOut ? "upstream_timeout" : "upstream_error");
+    this.status = timedOut ? 504 : 502;
+  }
+};
+
 // ../shared/transport.js
-var publicPaths = /^\/(?:npm|pypi|maven|jsdelivr|unpkg|imgur|catbox|ghproxy|gitlab)\//;
 var bypass = [
   "authorization",
   "proxy-authorization",
@@ -430,16 +460,16 @@ var bypass = [
   "upgrade",
   "pragma"
 ];
-function cacheKey(request) {
+function cacheKey(request, maxAge) {
   const url = new URL(request.url);
-  if (request.method !== "GET" || url.search || !publicPaths.test(url.pathname) || bypass.some((name) => request.headers.has(name)) || [...request.headers.keys()].some((name) => name.startsWith("if-")) || /no-cache|no-store|max-age\s*=\s*0/i.test(request.headers.get("cache-control") || "")) return null;
-  url.searchParams.set("__netgit_cache", "1.3");
+  if (request.method !== "GET" || url.search || bypass.some((name) => request.headers.has(name)) || [...request.headers.keys()].some((name) => name.startsWith("if-")) || /no-cache|no-store|max-age\s*=\s*0/i.test(request.headers.get("cache-control") || "")) return null;
+  url.searchParams.set("__netgit_cache", `${VERSION}-${maxAge}`);
   for (const field of ["accept", "accept-encoding", "origin"]) {
     if (request.headers.has(field)) url.searchParams.set(field, request.headers.get(field));
   }
   return url.href;
 }
-function freshness(response) {
+function freshness(response, maxAge) {
   const h = response.headers;
   if (response.status !== 200 || h.has("set-cookie") || h.has("content-range") || h.has("vercel-cdn-cache-control") || h.has("www-authenticate") || h.has("pragma") || h.has("cdn-cache-control") || h.has("cloudflare-cdn-cache-control") || h.has("surrogate-control")) return 0;
   if (h.has("vary") && h.get("vary").toLowerCase().split(",").some((v) => !["accept", "accept-encoding", "origin"].includes(v.trim()))) return 0;
@@ -449,7 +479,7 @@ function freshness(response) {
   if (ages.length === 0 || !/(?:^|,)\s*(?:public\s*(?:,|$)|s-maxage\s*=)/i.test(policy)) return 0;
   const age = Number(h.get("age") || 0);
   if (!Number.isSafeInteger(age) || age < 0) return 0;
-  return Math.max(0, Math.min(300, ...ages.map((m) => Number(m[1]) - age)));
+  return Math.max(0, Math.min(maxAge, ...ages.map((m) => Number(m[1]) - age)));
 }
 function withStatus(response, status, ttl) {
   const headers = new Headers(response.headers);
@@ -462,30 +492,62 @@ function withStatus(response, status, ttl) {
   }
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
-async function forward(request, targetUrl, headers, cache, ctx) {
-  const key = cache && cacheKey(request);
+var hopHeaders = [
+  "connection",
+  "keep-alive",
+  "proxy-authorization",
+  "proxy-authenticate",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade"
+];
+function requestHeaders(request, node) {
+  const headers = new Headers(request.headers);
+  for (const name of [...headers.keys()]) {
+    if (hopHeaders.includes(name) || ["host", "cdn-loop", "content-length", "expect"].includes(name) || /^(cf-|x-forwarded-|x-vercel-|x-nf-)/i.test(name)) headers.delete(name);
+  }
+  if (node) headers.set("accept-encoding", "identity");
+  return headers;
+}
+async function forward(request, targetUrl, { cache, ctx, settings, log, node }) {
+  const key = cache && cacheKey(request, settings.cacheSeconds);
   if (key) {
     try {
       const cached = await cache.match(key);
       if (cached) return withStatus(cached, "HIT");
     } catch {
-      console.warn("Cache lookup failed; using upstream");
+      log("cache_read_failed", {}, true);
     }
   }
-  const init = { method: request.method, headers, redirect: "follow" };
+  const controller = new AbortController();
+  const init = { method: request.method, headers: requestHeaders(request, node), redirect: "follow", signal: controller.signal };
   if (request.body && request.method !== "GET" && request.method !== "HEAD") {
     init.body = request.body;
     init.duplex = "half";
   }
-  const upstream = await fetch(new Request(targetUrl, init));
-  const ttl = key && (!cache.canStore || cache.canStore(upstream)) ? freshness(upstream) : 0;
+  const timer = setTimeout(() => controller.abort(), settings.timeoutMs);
+  let upstream;
+  try {
+    upstream = await fetch(new Request(targetUrl, init));
+  } catch {
+    throw new UpstreamError(controller.signal.aborted);
+  } finally {
+    clearTimeout(timer);
+  }
+  const ttl = key && (!cache.canStore || cache.canStore(upstream)) ? freshness(upstream, settings.cacheSeconds) : 0;
   const result = withStatus(upstream, ttl ? "MISS" : "BYPASS", ttl);
+  for (const name of hopHeaders) result.headers.delete(name);
+  if (node && result.body && /^(?:gzip|deflate|br)$/i.test(result.headers.get("content-encoding") || "")) {
+    result.headers.delete("content-encoding");
+    result.headers.delete("content-length");
+  }
   if (ttl) {
     const save = async () => {
       try {
         await cache.put(key, result.clone());
       } catch {
-        console.warn("Cache write failed; serving upstream response");
+        log("cache_write_failed", {}, true);
       }
     };
     if (ctx?.waitUntil) ctx.waitUntil(save());
@@ -494,110 +556,140 @@ async function forward(request, targetUrl, headers, cache, ctx) {
   return result;
 }
 
-// ../shared/proxy-handler.js
-var noStore = { "Cache-Control": "no-store", "X-Cache-Status": "BYPASS" };
-function normalizeRequestHeaders(headers) {
-  const normalized = {};
-  for (const [key, value] of headers.entries()) {
-    const lowerKey = key.toLowerCase();
-    if (lowerKey === "host") {
-      continue;
-    }
-    if (!lowerKey.startsWith("x-forwarded-") && !lowerKey.startsWith("cf-") && lowerKey !== "cdn-loop") {
-      normalized[key] = value;
-    }
-  }
-  return normalized;
+// ../web/html.js
+var entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => entities[char]);
 }
-async function proxyWithCache(request, cacheManager = null, KV = null, ctx = null) {
-  const result = await handleRequest(request, KV);
-  switch (result.status) {
-    case "health": {
-      if (result.format === "json") {
-        return new Response(JSON.stringify(result.data, null, 2), {
-          status: 200,
-          headers: {
-            "Content-Type": "application/json",
-            ...noStore
-          }
-        });
-      }
-      const data = result.data;
-      const overallStatus = data.status;
-      const statusEmoji = overallStatus === "healthy" ? "✅" : overallStatus === "degraded" ? "⚠️" : "❌";
-      const statusColor = overallStatus === "healthy" ? "#4caf50" : overallStatus === "degraded" ? "#ff9800" : "#f44336";
-      let targetsHtml = "";
-      data.checks.targets.forEach((target) => {
-        const targetEmoji = target.status === "healthy" ? "✅" : target.status === "degraded" ? "⚠️" : "❌";
-        const latencyText = target.latency === "timeout" ? "超时" : target.latency + "ms";
-        const latencyColor = target.latency === "timeout" ? "#f44336" : target.latency < 200 ? "#4caf50" : target.latency < 500 ? "#ff9800" : "#f44336";
-        let stats30dCell = "-";
-        if (data.stats30d && data.stats30d.targets[target.name]) {
-          const stats = data.stats30d.targets[target.name];
-          stats30dCell = '<div style="font-size: 0.85rem;"><div>平均: <strong>' + stats.avgLatency + 'ms</strong></div><div>可用率: <strong style="color: ' + (stats.availability >= 99 ? "#4caf50" : stats.availability >= 95 ? "#ff9800" : "#f44336") + ';">' + stats.availability + "%</strong></div></div>";
-        }
-        targetsHtml += "<tr><td>" + targetEmoji + " " + target.name + '</td><td><span class="badge badge-' + target.type + '">' + target.type + '</span></td><td style="color: ' + latencyColor + '; font-weight: bold;">' + latencyText + "</td><td>" + stats30dCell + "</td><td>" + (target.statusCode || "-") + '</td><td><code class="url-code">' + target.url + "</code></td></tr>";
-      });
-      let statsInfoHtml = "";
-      if (data.stats30d) {
-        statsInfoHtml = '<div style="background: #e3f2fd; padding: 1rem; border-radius: 8px; margin-bottom: 1.5rem;"><p style="color: #1976d2; margin: 0;"><strong>📊 30天统计数据</strong>：基于 ' + data.stats30d.summary.totalChecks + " 次检查（" + data.stats30d.summary.daysWithData + " 天有数据）</p></div>";
-      }
-      const html = '<!DOCTYPE html><html lang="zh-CN"><head>    <meta charset="UTF-8">    <meta name="viewport" content="width=device-width, initial-scale=1.0">    <title>健康检查 - NetGit 代理服务</title>    <style>        * { margin: 0; padding: 0; box-sizing: border-box; }        body {            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);            padding: 2rem;            min-height: 100vh;        }        .container {            max-width: 1200px;            margin: 0 auto;            background: white;            border-radius: 16px;            box-shadow: 0 20px 60px rgba(0,0,0,0.3);            overflow: hidden;        }        .header {            background: ' + statusColor + ';            color: white;            padding: 2rem;            text-align: center;        }        .header h1 {            font-size: 2.5rem;            margin-bottom: 0.5rem;        }        .status-emoji {            font-size: 4rem;            margin-bottom: 1rem;        }        .header p {            opacity: 0.9;            font-size: 1.1rem;        }        .stats {            display: grid;            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));            gap: 1rem;            padding: 2rem;            background: #f5f5f5;        }        .stat-card {            background: white;            padding: 1.5rem;            border-radius: 8px;            text-align: center;            box-shadow: 0 2px 8px rgba(0,0,0,0.1);        }        .stat-label {            color: #666;            font-size: 0.9rem;            margin-bottom: 0.5rem;        }        .stat-value {            font-size: 2rem;            font-weight: bold;            color: #333;        }        .content {            padding: 2rem;        }        h2 {            color: #333;            margin-bottom: 1.5rem;            font-size: 1.8rem;        }        table {            width: 100%;            border-collapse: collapse;            background: white;            border-radius: 8px;            overflow: hidden;            box-shadow: 0 2px 8px rgba(0,0,0,0.1);        }        th {            background: #667eea;            color: white;            padding: 1rem;            text-align: left;            font-weight: 600;        }        td {            padding: 1rem;            border-bottom: 1px solid #eee;        }        tr:last-child td {            border-bottom: none;        }        tr:hover {            background: #f9f9f9;        }        .badge {            display: inline-block;            padding: 0.25rem 0.75rem;            border-radius: 12px;            font-size: 0.85rem;            font-weight: 600;        }        .badge-api { background: #e3f2fd; color: #1976d2; }        .badge-cdn { background: #f3e5f5; color: #7b1fa2; }        .badge-registry { background: #e8f5e9; color: #388e3c; }        .url-code {            font-family: "SF Mono", "Menlo", "Consolas", monospace;            font-size: 0.85rem;            color: #666;            word-break: break-all;        }        .footer {            text-align: center;            padding: 1.5rem;            color: #666;            font-size: 0.9rem;            border-top: 1px solid #eee;        }        .footer a {            color: #667eea;            text-decoration: none;        }        .footer a:hover {            text-decoration: underline;        }        @media (max-width: 768px) {            body { padding: 1rem; }            .header h1 { font-size: 1.8rem; }            .stats { grid-template-columns: 1fr; }            table { font-size: 0.9rem; }            th, td { padding: 0.75rem; }        }    </style></head><body>    <div class="container">        <div class="header">            <div class="status-emoji">' + statusEmoji + "</div>            <h1>服务状态: " + (overallStatus === "healthy" ? "正常运行" : overallStatus === "degraded" ? "部分降级" : "服务异常") + '</h1>            <p>NetGit 代理服务健康检查报告</p>            <p style="font-size: 0.9rem; margin-top: 0.5rem;">' + data.timestamp + '</p>        </div>        <div class="stats">            <div class="stat-card">                <div class="stat-label">总计检查项</div>                <div class="stat-value">' + data.checks.summary.total + '</div>            </div>            <div class="stat-card">                <div class="stat-label">✅ 健康</div>                <div class="stat-value" style="color: #4caf50;">' + data.checks.summary.healthy + '</div>            </div>            <div class="stat-card">                <div class="stat-label">⚠️ 降级</div>                <div class="stat-value" style="color: #ff9800;">' + data.checks.summary.degraded + '</div>            </div>            <div class="stat-card">                <div class="stat-label">❌ 异常</div>                <div class="stat-value" style="color: #f44336;">' + data.checks.summary.unhealthy + '</div>            </div>        </div>        <div class="content">' + statsInfoHtml + "            <h2>🎯 目标服务延迟检测</h2>            <table>                <thead>                    <tr>                        <th>服务名称</th>                        <th>类型</th>                        <th>实时延迟</th>                        <th>30天统计</th>                        <th>状态码</th>                        <th>目标地址</th>                    </tr>                </thead>                <tbody>" + targetsHtml + '                </tbody>            </table>        </div>        <div class="footer">            <p>🚀 <strong>NetGit Proxy Service</strong> v' + data.version + '</p>            <p style="margin-top: 0.5rem;">                <a href="/health/json" target="_blank">查看 JSON 格式</a> |                <a href="/" target="_blank">返回首页</a>            </p>        </div>    </div></body></html>';
-      return new Response(html, {
-        status: 200,
-        headers: {
-          "Content-Type": "text/html; charset=utf-8",
-          ...noStore
-        }
-      });
+
+// ../web/health.js
+var statuses = {
+  healthy: ["✅", "正常运行"],
+  degraded: ["⚠️", "部分服务异常"],
+  unhealthy: ["❌", "服务异常"]
+};
+function row(target, stats) {
+  const [icon, label] = statuses[target.status];
+  const latency = target.latency;
+  const speed = latency < 200 ? "healthy" : latency < 500 ? "degraded" : "unhealthy";
+  const history = stats ? `平均: <strong>${escapeHtml(stats.avgLatency)}ms</strong><br>可用率: <strong>${escapeHtml(stats.availability)}%</strong>` : "-";
+  return `<tr><td><span title="${label}">${icon}</span> ${escapeHtml(target.name)}</td>
+    <td><span class="badge ${escapeHtml(target.type)}">${escapeHtml(target.type)}</span></td>
+    <td class="${speed}">${latency === "timeout" ? "超时" : `${escapeHtml(latency)}ms`}</td>
+    <td>${history}</td><td>${escapeHtml(target.statusCode || "-")}</td><td><code>${escapeHtml(target.url)}</code></td></tr>`;
+}
+function renderHealth(data) {
+  const { checks, stats30d } = data;
+  const [icon, label] = statuses[data.status];
+  const stats = stats30d?.summary;
+  return `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>健康检查 - NetGit 代理服务</title><link rel="stylesheet" href="/assets/health.css"></head>
+<body><main>
+  <h1>NetGit 健康检查</h1>
+  <p class="${data.status}">${icon} ${label}</p>
+  <p>版本 ${escapeHtml(data.version)} · 检查时间 ${escapeHtml(data.timestamp)} · 进程运行时间 ${typeof data.uptime === "number" ? Math.floor(data.uptime) + " 秒" : "N/A"}</p>
+  <section>${[["total", "检测目标"], ["healthy", "正常"], ["degraded", "降级"], ["unhealthy", "异常"]].map(([key, name]) => `<div>${name}<strong class="${key}">${escapeHtml(checks.summary[key])}</strong></div>`).join("")}</section>
+  ${stats ? `<p class="history">📊 30 天统计数据：基于 ${escapeHtml(stats.totalChecks)} 次检查（${escapeHtml(stats.daysWithData)} 天有数据）</p>` : ""}
+  <div class="table"><table><thead><tr><th>服务</th><th>类型</th><th>延迟</th><th>30 天统计</th><th>状态码</th><th>目标地址</th></tr></thead>
+  <tbody>${checks.targets.map((target) => row(target, stats30d?.targets[target.name])).join("\n")}</tbody></table></div>
+  <footer><a href="/health/json">JSON 数据</a> · <a href="/">返回首页</a></footer>
+</main></body></html>`;
+}
+
+// ../shared/proxy-handler.js
+async function healthResponse(format, kv, settings, log) {
+  const [checks, stats30d] = await Promise.all([
+    checkAllTargets(settings.healthTimeoutMs),
+    get30DayStats(kv, log)
+  ]);
+  const { healthy, unhealthy, total } = checks.summary;
+  const data = {
+    status: healthy === total ? "healthy" : unhealthy === total ? "unhealthy" : "degraded",
+    timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+    uptime: typeof process !== "undefined" && process.uptime ? process.uptime() : "N/A",
+    service: "NetGit Proxy Service",
+    version: VERSION,
+    checks,
+    stats30d
+  };
+  if (format === "json") return Response.json(data, { headers: noStore });
+  return new Response(renderHealth(data), { headers: { ...noStore, "Content-Type": "text/html; charset=utf-8" } });
+}
+async function dispatch(request, route, options, settings, log, fail) {
+  switch (route.type) {
+    case "asset": {
+      if (!options.assets) return fail(404);
+      if (!["GET", "HEAD"].includes(request.method)) return fail(405);
+      const asset = await options.assets.fetch(request);
+      return asset.status === 404 ? fail(404) : asset;
     }
-    case "proxy": {
-      return forward(request, result.targetUrl, normalizeRequestHeaders(request.headers), cacheManager, ctx);
-    }
-    case "error": {
-      return new Response(result.message, {
-        status: result.statusCode,
-        headers: noStore
+    case "health":
+      if (!["GET", "HEAD"].includes(request.method)) return fail(405);
+      return healthResponse(route.format, options.kv, settings, log);
+    case "proxy":
+      return forward(request, route.targetUrl, {
+        cache: route.cacheable && settings.cacheSeconds ? options.cache : null,
+        ctx: options.ctx,
+        settings,
+        log,
+        node: options.node
       });
-    }
-    case "not_found":
-    default: {
-      return new Response("Not Found: No matching proxy rule.", {
-        status: 404,
-        headers: noStore
-      });
-    }
+    default:
+      return fail(route.status);
   }
+}
+async function serveRequest(request, options = {}) {
+  const start = Date.now();
+  const settings = runtimeSettings(options.env);
+  const requestId = crypto.randomUUID();
+  const log = logger(options.platform ?? "local", settings.logLevel, requestId);
+  const fail = (status) => errorResponse(request, status, requestId);
+  let route, response;
+  try {
+    route = resolveRoute(new URL(request.url));
+    response = await dispatch(request, route, options, settings, log, fail);
+  } catch (error) {
+    response = fail(error instanceof UpstreamError ? error.status : 500);
+  }
+  const headers = new Headers(response.headers);
+  headers.set("X-Request-Id", requestId);
+  log("request", {
+    route: route?.prefix || "unknown",
+    method: request.method,
+    status: response.status,
+    cache: headers.get("X-Cache-Status") || "BYPASS",
+    durationMs: Date.now() - start
+  }, response.status >= 500);
+  return new Response(request.method === "HEAD" ? null : response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  });
 }
 
 // ../worker/src/proxy-worker.js
-var routes = Object.keys(proxyRules).filter((path) => path !== "/");
-function isAsset(path) {
-  if (routes.some((route) => proxyRules[route].type === "health" ? path === route || path === route + "/" : path.startsWith(route))) return false;
-  if (/^\/https?:\/\//i.test(path)) return false;
-  const host = path.split("/")[1].toLowerCase().split(":")[0];
-  return !proxyRules["/"].allowedDomains.some((domain) => host === domain || host.endsWith("." + domain));
-}
 var proxy_worker_default = {
-  async fetch(request, env, ctx) {
-    const { pathname } = new URL(request.url);
-    if (isAsset(pathname)) {
-      if (env.ASSETS && ["GET", "HEAD"].includes(request.method)) {
-        return env.ASSETS.fetch(request);
-      }
-      return new Response("Not Found", { status: 404 });
-    }
-    return proxyWithCache(request, globalThis.caches?.default, env.KV, ctx);
+  fetch(request, env, ctx) {
+    return serveRequest(request, {
+      platform: "cloudflare",
+      env,
+      ctx,
+      assets: env.ASSETS,
+      kv: env.KV,
+      cache: globalThis.caches?.default
+    });
   },
   async scheduled(event, env) {
-    if (!env.KV) {
-      console.warn("KV not bound; scheduled health check skipped");
-      return;
+    const settings = runtimeSettings(env);
+    const log = logger("cloudflare", settings.logLevel, crypto.randomUUID());
+    if (!env.KV) return log("scheduled_skipped", { reason: "kv_not_bound" });
+    const results = await checkAllTargets(settings.healthTimeoutMs);
+    if (!await saveHealthCheckToKV(env.KV, results)) {
+      log("kv_write_failed", {}, true);
+      throw new Error("Failed to persist health check");
     }
-    const results = await checkAllTargets();
-    const key = await saveHealthCheckToKV(env.KV, results);
-    if (!key) throw new Error("Failed to persist health check");
-    console.log("Health check saved:", key, results.summary);
+    log("scheduled_saved", results.summary);
   }
 };
 export {

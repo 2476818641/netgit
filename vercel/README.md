@@ -1,38 +1,9 @@
-# Vercel Deployment
+# Vercel deployment
 
-This folder contains the Vercel deployment target for this project.
+- Framework: **Other**, root: `vercel`, build: `npm run build`, output: `public`.
+- Enable **Include source files outside of the Root Directory** to import `shared/` and `web/`. Use Node.js 24 LTS.
+- Set `NETGIT_HOME_DOMAIN` at build time to override the default metadata URL. Other optional settings are in the [project README](../README.md).
 
-## 1) Configure project in Vercel
+As of v1.4, all 16 proxy rules and both health endpoints use the shared handler. Static assets and the home page are served directly. Requests go through `api/proxy/[...path].js` with unparsed request bodies and streamed responses; platform size and time limits still apply. The cache is process-local, not persistent. KV history and scheduled collection are Cloudflare-only.
 
-Use these settings in the Vercel dashboard:
-
-- Framework Preset: `Other`
-- Root Directory: `vercel`
-- Build Command: `npm install && npm run build`
-- Output Directory: *(leave empty)*
-- Install Command: `npm install`
-
-## 2) Deploy
-
-After deployment, Vercel will assign a domain like:
-
-- `https://your-project.vercel.app`
-
-## 3) Update shared config
-
-Edit `shared/config.js` and set:
-
-- `VERCEL_HOME_DOMAIN` to your Vercel domain.
-- Keep `CF_PAGES_HOME_DOMAIN` and `NETLIFY_HOME_DOMAIN` as-is (or set empty if unused).
-
-## 4) Proxy routes
-
-The following paths are supported on Vercel:
-
-- `/ghproxy/*`
-- `/dockerproxy/*`
-- `/catbox/*`
-- `/ssh/*`
-- `/ai/*`
-
-They are rewritten to `vercel/api/proxy/[...path].js`. Routing remains local to Vercel; the cache and HTTP transport are shared. Enable access to files outside the Vercel root directory so both build and functions can import `shared/`. Health routes are not published on Vercel.
+Before promoting a preview, check `/`, `/assets/home.js`, `/health`, `/health/json`, `/npm/vue`, and a path with encoded slashes and repeated query keys. Prefer scheme-less root URLs like `/raw.githubusercontent.com/owner/repo/main/file` if the platform normalizes repeated slashes.

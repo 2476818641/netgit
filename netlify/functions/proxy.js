@@ -1,54 +1,37 @@
-// netlify/functions/proxy.js
-
-import { proxyWithCache } from '../../shared/proxy-handler.js';
+import { serveRequest } from '../../shared/proxy-handler.js';
+import { errorResponse } from '../../shared/errors.js';
 import CacheManager from '../../shared/cache-manager.js';
 
-const netlifyCache = new CacheManager();
-
-function toRequestFromEvent(event) {
-    const url = event.rawUrl || `https://${event.headers?.host || 'localhost'}${event.path || '/'}`;
-    const headers = new Headers(event.headers || {});
-    const init = {
-        method: event.httpMethod || 'GET',
-        headers
-    };
-
-    if (event.body && !['GET', 'HEAD'].includes(init.method)) {
-        const body = event.isBase64Encoded ? Buffer.from(event.body, 'base64') : event.body;
-        init.body = body;
-    }
-
-    return new Request(url, init);
-}
-
-function isWebRequest(obj) {
-    return typeof obj?.url === 'string' && typeof obj?.method === 'string' && obj?.headers;
-}
-
-async function handleProxy(request) {
-    return await proxyWithCache(request, netlifyCache);
-}
-
-export default async (arg, context) => {
-    // Netlify Edge Functions pass a Web Request
-    if (isWebRequest(arg)) {
-        return await handleProxy(arg);
-    }
-
-    // Netlify Functions (Node) pass event/context
-    const request = toRequestFromEvent(arg);
-    const response = await handleProxy(request);
-    const body = await response.arrayBuffer();
-
-    return {
-        statusCode: response.status,
-        headers: Object.fromEntries(response.headers.entries()),
-        isBase64Encoded: true,
-        body: Buffer.from(body).toString('base64')
-    };
-};
-
+const cache = new CacheManager();
 export const config = {
-    path: "/*",
-    preferStatic: true
+  path: '/*', preferStatic: true, excludedPath: ['/', '/index.html', '/assets', '/assets/*']
 };
+
+function fromEvent(event) {
+  const headers = new Headers(event.headers);
+  const url = event.rawUrl || `https://${headers.get('host') || 'localhost'}${event.path || '/'}${event.rawQuery ? '?' + event.rawQuery : ''}`;
+  const method = event.httpMethod || 'GET';
+  const init = { method, headers };
+  if (event.body && !['GET', 'HEAD'].includes(method)) {
+    init.body = event.isBase64Encoded ? Buffer.from(event.body, 'base64') : event.body;
+  }
+  return new Request(url, init);
+}
+
+export default async function handler(input) {
+  const options = { platform: 'netlify', env: process.env, cache, node: true };
+  if (input?.url && input.method && input.headers) return serveRequest(input, options);
+
+  // Preserve the legacy event interface for callers using Lambda compatibility.
+  let request;
+  try { request = fromEvent(input); } catch { /* malformed input */ }
+  const response = request ? await serveRequest(request, options) : errorResponse(null, 400);
+  const headers = Object.fromEntries(response.headers);
+  const cookies = response.headers.getSetCookie();
+  delete headers['set-cookie'];
+  return {
+    statusCode: response.status, headers,
+    ...(cookies.length ? { multiValueHeaders: { 'set-cookie': cookies } } : {}),
+    isBase64Encoded: true, body: Buffer.from(await response.arrayBuffer()).toString('base64')
+  };
+}

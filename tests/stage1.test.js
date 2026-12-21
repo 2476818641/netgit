@@ -1,14 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Readable } from 'node:stream';
+import { runVercel } from './vercel-adapter.js';
 import { readFileSync } from 'node:fs';
 import worker from '../worker/src/proxy-worker.js';
 import netlify from '../netlify/functions/proxy.js';
-import vercel from '../vercel/api/proxy/[...path].js';
+import { VERSION } from '../shared/runtime.js';
 import CacheManager from '../shared/cache-manager.js';
-import { proxyWithCache } from '../shared/proxy-handler.js';
+import { serveRequest } from '../shared/proxy-handler.js';
 import { checkAllTargets, get30DayStats, saveHealthCheckToKV } from '../shared/health-checker.js';
-import { generateStaticHomePage, proxyRules } from '../shared/config.js';
+import { proxyRules } from '../shared/config.js';
+import { generateStaticHomePage } from '../web/home.js';
+
+const proxyWithCache = (request, cache) => serveRequest(request, { cache });
 
 const url = path => `https://test.invalid${path}`;
 const req = (path = '/npm/vue', options) => new Request(url(path), options);
@@ -114,11 +117,9 @@ test('Netlify Web Request forwards POST/PUT body bytes; HEAD carries no body', a
 
 test('Vercel Node adapter forwards POST body and preserves the response', async t => {
   mockGlobal(t, 'fetch', async r => new Response(`${r.method}:${await r.text()}`, { status: 201 }));
-  const incoming = Object.assign(Readable.from(['test']), { method: 'POST', url: '/api/proxy/ai/v1/chat/completions', headers: { host: 'test.invalid' } });
-  const res = { status(n) { this.code = n; return this; }, setHeader() {}, send(b) { this.body = b; }, json(e) { assert.fail(e.message); } };
-  await vercel(incoming, res);
-  assert.equal(res.code, 201);
-  assert.equal(res.body.toString(), 'POST:test');
+  const res = await runVercel('/ai/v1/chat/completions', { method: 'POST', body: 'test' });
+  assert.equal(res.status, 201);
+  assert.equal(await res.text(), 'POST:test');
 });
 
 test('Worker routes static assets separately without breaking root URL proxies', async t => {
@@ -142,7 +143,7 @@ test('All 503 => unhealthy and 0% availability, Docker Hub 401 alone is expected
   assert.equal(report.status, 'unhealthy');
   assert.equal(report.checks.summary.unhealthy, 9);
   assert.equal(report.stats30d.targets.GitHub.availability, '0.00');
-  assert.equal(report.version, '1.3.0');
+  assert.equal(report.version, VERSION);
   status = 401;
   const next = await checkAllTargets();
   assert.equal(next.summary.healthy, 1);
@@ -168,12 +169,13 @@ test('HTML and JSON health endpoints work without KV and never touch proxy cache
 
 test('Vercel homepage reflects published rewrites, including POST /ai/', () => {
   const { rewrites } = JSON.parse(readFileSync(new URL('../vercel/vercel.json', import.meta.url)));
-  const paths = rewrites.map(rule => rule.source.replace(':path*', ''));
-  const html = generateStaticHomePage('Vercel', url(''), paths);
-  assert.equal(html.match(/class="rule-card"/g).length, paths.length);
-  assert.ok(html.includes(`class="stat-number">${paths.length}</div>`));
-  assert.match(html, /data-path="\/ai\//);
-  assert.doesNotMatch(html, /data-path="\/npm\//);
+  assert.equal(rewrites.length, 1);
+  const pattern = new RegExp(`^${rewrites[0].source.replace(':path', '')}$`);
+  const html = generateStaticHomePage('Vercel', url(''));
+  for (const [, path] of html.matchAll(/data-path="([^"]+)"/g)) assert.match(path, pattern);
+  for (const path of ['/health', '/health/json', '/npm/vue', '/ai/v1']) assert.match(path, pattern);
+  for (const path of ['/', '/index.html', '/assets/home.js', '/api/proxy/ai/v1']) assert.doesNotMatch(path, pattern);
+  assert.match(html, /href="\/health"/);
 });
 
 test('Netlify event adapter preserves binary downloads', async t => {
@@ -186,7 +188,7 @@ test('Netlify event adapter preserves binary downloads', async t => {
 
 test('Homepage count equals the number of non-health rule cards', () => {
   const count = Object.values(proxyRules).filter(rule => rule.type !== 'health').length;
-  for (const platform of ['Cloudflare Pages', 'Cloudflare Workers', 'Netlify']) {
+  for (const platform of ['Cloudflare Pages', 'Cloudflare Workers', 'Netlify', 'Vercel']) {
     const html = generateStaticHomePage(platform, url(''));
     assert.equal(html.match(/class="rule-card"/g).length, count);
     assert.ok(html.includes(`class="stat-number">${count}</div>`));

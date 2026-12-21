@@ -1,31 +1,13 @@
 {
-  "version": 2,
-  "buildCommand": "npm install && npm run build",
+  "buildCommand": "npm run build",
+  "outputDirectory": "public",
   "rewrites": [
     {
-      "source": "/ai/:path*",
-      "destination": "/api/proxy/ai/:path*"
-    },
-    {
-      "source": "/ghproxy/:path*",
-      "destination": "/api/proxy/ghproxy/:path*"
-    },
-    {
-      "source": "/dockerproxy/:path*",
-      "destination": "/api/proxy/dockerproxy/:path*"
-    },
-    {
-      "source": "/catbox/:path*",
-      "destination": "/api/proxy/catbox/:path*"
-    },
-    {
-      "source": "/ssh/:path*",
-      "destination": "/api/proxy/ssh/:path*"
+      "source": "/:path((?!api/|assets/|index\\.html$).+)",
+      "destination": "/api/proxy/:path"
     }
   ],
   "functions": {
-    "api/proxy/[...path].js": {
-      "maxDuration": 60
-    }
+    "api/proxy/*.js": { "maxDuration": 60 }
   }
 }

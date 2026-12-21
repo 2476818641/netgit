@@ -1,14 +1,16 @@
-// shared/generate-home.js
-import fs from 'fs';
-import path from 'path';
-import { generateStaticHomePage } from './config.js';
+import { mkdirSync, writeFileSync, copyFileSync } from 'node:fs';
+import path from 'node:path';
+import { generateStaticHomePage } from '../web/home.js';
 
-export function generateHomeForPlatform(platformName, buildOutputPath, domain, enabledPaths) {
-  const origin = domain ? new URL(domain).origin : '';
-  const htmlContent = generateStaticHomePage(platformName, origin, enabledPaths);
-  
-  fs.mkdirSync(path.dirname(buildOutputPath), { recursive: true });
-  fs.writeFileSync(buildOutputPath, htmlContent);
-  
-  console.log(`Generated ${platformName} home page at ${buildOutputPath}`);
+export function generateHomeForPlatform(platformName, output, domain) {
+  const configured = process.env.NETGIT_HOME_DOMAIN ?? domain;
+  const origin = configured ? new URL(configured).origin : '';
+  if (origin && !/^https?:\/\//.test(origin)) throw new Error('NETGIT_HOME_DOMAIN must be an HTTP(S) URL');
+  const assets = path.join(path.dirname(output), 'assets');
+  mkdirSync(assets, { recursive: true });
+  for (const name of ['home.js', 'home.css', 'health.css']) {
+    copyFileSync(new URL(`../web/assets/${name}`, import.meta.url), path.join(assets, name));
+  }
+  writeFileSync(output, generateStaticHomePage(platformName, origin));
+  console.log(`Generated ${platformName} home and assets at ${path.dirname(output)}`);
 }

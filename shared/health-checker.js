@@ -1,4 +1,4 @@
-// shared/health-checker.js
+import { VERSION } from './runtime.js';
 
 // 定义需要检测延迟的目标
 export const healthCheckTargets = [
@@ -14,14 +14,14 @@ export const healthCheckTargets = [
 ];
 
 // 检测单个目标的延迟
-export async function checkTargetLatency(target) {
+export async function checkTargetLatency(target, timeoutMs = 5000) {
   const startTime = Date.now();
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 5000);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(target.url, {
       method: 'HEAD',
-      headers: { 'User-Agent': 'NetGit-Health/1.3' },
+      headers: { 'User-Agent': `NetGit-Health/${VERSION}` },
       signal: controller.signal
     });
 
@@ -45,7 +45,7 @@ export async function checkTargetLatency(target) {
       url: target.url,
       status: 'unhealthy',
       latency: controller.signal.aborted ? 'timeout' : latency,
-      error: error.message,
+      error: controller.signal.aborted ? 'timeout' : 'connection_failed',
       available: false
     };
   } finally {
@@ -54,9 +54,9 @@ export async function checkTargetLatency(target) {
 }
 
 // 批量检测所有目标
-export async function checkAllTargets() {
+export async function checkAllTargets(timeoutMs) {
   const results = await Promise.all(
-    healthCheckTargets.map(target => checkTargetLatency(target))
+    healthCheckTargets.map(target => checkTargetLatency(target, timeoutMs))
   );
 
   const summary = {
@@ -93,8 +93,7 @@ export async function saveHealthCheckToKV(KV, checkResults) {
     await updateDailyStats(KV, dateKey, checkResults);
 
     return recordKey;
-  } catch (error) {
-    console.error('Failed to save to KV:', error);
+  } catch {
     return null;
   }
 }
@@ -153,7 +152,7 @@ async function updateDailyStats(KV, dateKey, checkResults) {
 }
 
 // 获取30天统计数据
-export async function get30DayStats(KV) {
+export async function get30DayStats(KV, log) {
   if (!KV) return null;
 
   const results = {
@@ -230,8 +229,8 @@ export async function get30DayStats(KV) {
     });
 
     return results;
-  } catch (error) {
-    console.error('Failed to get 30-day stats:', error);
+  } catch {
+    log?.('kv_read_failed', {}, true);
     return null;
   }
 }
