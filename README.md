@@ -3,7 +3,7 @@
 🚀 功能全面的代理服务，支持 GitHub、Docker Hub、NPM、PyPI 等多种资源访问，集成健康检查和历史数据统计。
 
 [![部署状态](https://img.shields.io/badge/部署-Cloudflare%20Pages-orange)](https://cf.liuass.eu.org)
-[![版本](https://img.shields.io/badge/版本-v1.5.0-blue)](https://github.com/2476818641/netgit)
+[![版本](https://img.shields.io/badge/版本-v1.5.1-blue)](https://github.com/2476818641/netgit)
 
 ## ✨ 核心功能
 
@@ -45,15 +45,12 @@
 - `/health` - 美观的 HTML 页面，实时状态展示
 - `/health/json` - 纯 JSON 格式，适合脚本监控
 
-**实时监控（9个目标）**
-- GitHub API & Raw CDN
-- GitLab
-- Docker Hub Registry
-- NPM Registry
-- PyPI
-- jsDelivr CDN
-- Unpkg CDN
-- AI API 聚合
+**站点监控（22 个目标）**
+- GitHub API、GitHub 主站、GitHub Raw 分开统计；GitLab、Bitbucket、Gitee、CODING
+- Docker Hub、GHCR、GCR、Quay.io；npm、PyPI、Maven Central
+- jsDelivr、UNPKG、cdnjs；Imgur、Catbox、Postimages；AI API、WebSSH 页面
+
+检测的是代表性公开地址的 HTTP 响应，不保证站内所有文件、账户授权或镜像拉取都可用。GitHub API 沿用原有 `GitHub` 统计键，403/429 保留降级状态，只有收到限流信号才标注限流。
 
 **30天历史统计**
 - 平均延迟计算
@@ -89,10 +86,10 @@ curl https://cf.liuass.eu.org/health/json
 
 ## 📊 部署架构
 
-### v1.5.0：代理索引与服务统计
+### v1.5.1：代理索引与服务统计
 
 - `/`：搜索服务名、源站或路径，按 `/` 快速定位，选中规则后可填写资源链接或路径、生成地址并复制。链接在浏览器内生成，不写入存储。手机上可以直接使用生成器中的服务选择框。
-- `/health`：公开只读的服务健康看板，不是管理后台。展示实时 HEAD 探测、平均响应、状态筛选及可选的 30 天历史。每次刷新重新探测，默认关闭自动刷新；勾选后每次完成 60 秒再刷新，后台标签页暂停。刷新失败保留上一份结果。
+- `/health`：公开只读的服务健康看板，不是管理后台。展示实时 HEAD 探测、平均响应、状态筛选及可选的 30 天历史。普通站点在同一运行实例内复用 60 秒的结果，HTML/JSON 与并发请求共享。GitHub API 正常间隔 15 分钟，403/429 退避至少 30 分钟，遵守更长的 Retry-After 或额度重置时间。绑定 KV 时会跨实例复用 API 的探测时间与结果（键 `health-cache:github-api:v1`，不计入历史）；KV 为最终一致，冷启动并发时不保证全局严格限次。每个节点以 `checkedAt` 和 `nextCheckAt` 表示实际检查和最早复查时间。默认关闭自动刷新；勾选后每次完成 60 秒再刷新，后台标签页暂停。刷新失败保留上一份结果。
 - `/health/json`：保留原有字段；绑定 KV 后增加 `stats30d.daily`（UTC 最近 30 天，按日期升序）和 `stats30d.summary.availability`（健康样本 / 所有目标样本，以百分数表示）。无记录的天数显示缺口，未采集不等于可用率为零。平均响应只计收到 HTTP 响应的节点。看板不采集访客或下载量。
 
 ### 构建与部署
@@ -119,7 +116,7 @@ npm run check
 ### 上传验收
 
 1. 打开 `/` 和 `/index.html`（平台可能重定向至首页）。Cloudflare 应显示 16 个示例，复制的域名与当前站点一致。
-2. 检查 `/health`、`/health/json`，版本应为 `1.5.0`、目标数为 9。状态取决于实际网络。5xx 和超时判异常；Docker Hub 401 是预期认证挑战；只有健康样本计入可用率。
+2. 检查 `/health`、`/health/json`，版本应为 `1.5.1`、目标数为 22。状态取决于实际网络。5xx 和超时判异常；四个容器仓库 `/v2/` 的 401 是预期认证挑战；只有健康样本计入可用率。
 3. 对同一公开、可缓存文件连续发送两次普通 GET，查看 `X-Cache-Status`。首次未命中为 `MISS`，写入完成且命中同一缓存时为 `HIT`。非公开响应、携带身份信息、范围请求、带查询串或动态 API 等显示 `BYPASS`。部分预览域名不支持边缘缓存，不能保证第二次必定命中。
 4. 若启用 KV 和 Cron，至少等一个调度周期，确认 Worker 定时日志和 `stats30d.summary.totalChecks` 有更新。没有启用历史记录时可跳过。
 
@@ -209,7 +206,7 @@ crons = ["0 * * * *"]  # 改为每小时
 {
   "status": "degraded",
   "timestamp": "2026-07-01T06:00:00.000Z",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "checks": {
     "targets": [
       {
@@ -222,8 +219,8 @@ crons = ["0 * * * *"]  # 改为每小时
       }
     ],
     "summary": {
-      "total": 9,
-      "healthy": 8,
+      "total": 22,
+      "healthy": 21,
       "degraded": 1,
       "unhealthy": 0
     }

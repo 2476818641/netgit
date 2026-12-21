@@ -7,7 +7,7 @@ import netlify from '../netlify/functions/proxy.js';
 import { VERSION } from '../shared/runtime.js';
 import CacheManager from '../shared/cache-manager.js';
 import { serveRequest } from '../shared/proxy-handler.js';
-import { checkAllTargets, get30DayStats, saveHealthCheckToKV } from '../shared/health-checker.js';
+import { healthCheckTargets, checkAllTargets, get30DayStats, saveHealthCheckToKV } from '../shared/health-checker.js';
 import { proxyRules } from '../shared/config.js';
 import { generateStaticHomePage } from '../web/home.js';
 
@@ -134,19 +134,21 @@ test('Worker routes static assets separately without breaking root URL proxies',
   assert.equal((await worker.fetch(req('/ghproxy/invalid.example/a'), env)).status, 403);
 });
 
-test('All 503 => unhealthy and 0% availability, Docker Hub 401 alone is expected', async t => {
+test('All 503 => unhealthy and 0% availability, only container registries expect 401', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2025, 0, 1, 10) });
   let status = 503;
   const kv = memoryKV();
   mockGlobal(t, 'fetch', async () => new Response(null, { status }));
   await worker.scheduled({}, { KV: kv });
   const report = await (await worker.fetch(req('/health/json'), { KV: kv })).json();
   assert.equal(report.status, 'unhealthy');
-  assert.equal(report.checks.summary.unhealthy, 9);
+  assert.equal(report.checks.summary.unhealthy, healthCheckTargets.length);
   assert.equal(report.stats30d.targets.GitHub.availability, '0.00');
   assert.equal(report.version, VERSION);
   status = 401;
+  t.mock.timers.tick(1_800_000);
   const next = await checkAllTargets();
-  assert.equal(next.summary.healthy, 1);
+  assert.deepEqual(next.targets.filter(t => t.available).map(t => t.name), ['Docker Hub', 'GHCR', 'GCR', 'Quay.io']);
   assert.equal(next.targets.find(r => r.name === 'Docker Hub').available, true);
   assert.equal(next.targets.find(r => r.name === 'GitHub').available, false);
   await saveHealthCheckToKV(kv, next);
@@ -164,7 +166,7 @@ test('HTML and JSON health endpoints work without KV and never touch proxy cache
   const html = await proxyWithCache(req('/health'), cache);
   assert.equal(cacheStatus(html), 'BYPASS');
   assert.match(await html.text(), /正常运行/);
-  assert.equal(calls, 18);
+  assert.equal(calls, healthCheckTargets.length, 'both views reuse the same observations');
 });
 
 test('Vercel homepage reflects published rewrites, including POST /ai/', () => {

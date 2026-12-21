@@ -1,17 +1,51 @@
 import { VERSION } from './runtime.js';
+import { proxyRules } from './config.js';
 
-// 定义需要检测延迟的目标
+const github = { name: 'GitHub', url: 'https://api.github.com', type: 'api' };
+const source = (name, prefix, type, path = '/') => {
+  const { type: mode, target } = proxyRules[prefix];
+  const base = mode === 'host' && !target.startsWith('https://') ? `https://${target}` : target;
+  return { name, type, url: base + path };
+};
+const registry = (name, prefix) => ({ ...source(name, prefix, 'registry', '/v2/'), expectedStatuses: [401] });
+
+// Names are also historical KV keys. Keep 'GitHub' for API samples only.
 export const healthCheckTargets = [
-  { name: 'GitHub', url: 'https://api.github.com', type: 'api' },
-  { name: 'GitHub Raw', url: 'https://raw.githubusercontent.com', type: 'cdn' },
+  github,
+  { name: 'GitHub 主站', url: 'https://github.com/', type: 'web' },
+  { name: 'GitHub Raw', url: 'https://raw.githubusercontent.com/github/gitignore/main/Node.gitignore', type: 'cdn' },
   { name: 'GitLab', url: 'https://gitlab.com', type: 'api' },
-  { name: 'Docker Hub', url: 'https://registry-1.docker.io/v2/', type: 'registry', expectedStatuses: [401] },
-  { name: 'NPM Registry', url: 'https://registry.npmjs.org', type: 'registry' },
-  { name: 'PyPI', url: 'https://pypi.org', type: 'registry' },
-  { name: 'jsDelivr CDN', url: 'https://cdn.jsdelivr.net', type: 'cdn' },
-  { name: 'Unpkg CDN', url: 'https://unpkg.com', type: 'cdn' },
-  { name: 'AI API 聚合', url: 'https://ai.zyyun.xyz', type: 'api' }
+  { name: 'Bitbucket', url: 'https://bitbucket.org/', type: 'web' },
+  { name: 'Gitee', url: 'https://gitee.com/', type: 'web' },
+  { name: 'CODING', url: 'https://coding.net/', type: 'web' },
+  registry('Docker Hub', '/dockerproxy/'),
+  registry('GHCR', '/ghcr/'),
+  registry('GCR', '/gcr/'),
+  registry('Quay.io', '/quay/'),
+  source('NPM Registry', '/npm/', 'registry'),
+  source('PyPI', '/pypi/', 'registry'),
+  source('Maven Central', '/maven/', 'registry'),
+  source('jsDelivr CDN', '/jsdelivr/', 'cdn'),
+  source('Unpkg CDN', '/unpkg/', 'cdn'),
+  { name: 'cdnjs', url: 'https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js', type: 'cdn' },
+  source('Imgur', '/imgur/', 'file'),
+  source('Catbox', '/catbox/', 'file'),
+  { name: 'Postimages', url: 'https://i.postimg.cc/', type: 'file' },
+  source('AI API 聚合', '/ai/', 'api'),
+  source('WebSSH', '/ssh/', 'web')
 ];
+
+// GitHub can also return 403 for reasons other than quota exhaustion.
+function githubCooldown(response) {
+  const now = Date.now();
+  const retry = response.headers.get('retry-after');
+  const retryAt = retry && /^\d+$/.test(retry) ? now + Number(retry) * 1000 : Date.parse(retry);
+  const exhausted = response.headers.get('x-ratelimit-remaining') === '0';
+  const reset = exhausted ? Number(response.headers.get('x-ratelimit-reset')) * 1000 : 0;
+  const rateLimited = response.status === 429 || exhausted || !!retry;
+  const until = Math.max(now + 1_800_000, ...[retryAt, reset].filter(t => t > now && t <= 8.64e15));
+  return { rateLimited, retryAt: new Date(until).toISOString() };
+}
 
 // 检测单个目标的延迟
 export async function checkTargetLatency(target, timeoutMs = 5000) {
@@ -35,6 +69,7 @@ export async function checkTargetLatency(target, timeoutMs = 5000) {
       status: available ? 'healthy' : response.status >= 500 ? 'unhealthy' : 'degraded',
       latency,
       statusCode: response.status,
+      ...(target === github && [403, 429].includes(response.status) ? githubCooldown(response) : {}),
       available
     };
   } catch (error) {
@@ -53,11 +88,51 @@ export async function checkTargetLatency(target, timeoutMs = 5000) {
   }
 }
 
-// 批量检测所有目标
-export async function checkAllTargets(timeoutMs) {
-  const results = await Promise.all(
-    healthCheckTargets.map(target => checkTargetLatency(target, timeoutMs))
-  );
+// Cache only completed plain data, never a platform Response or a request body.
+// A shared KV entry lets Pages and the scheduled Worker observe the same cooldown.
+const githubKey = 'health-cache:github-api:v1';
+const local = new Map();
+const inFlight = new Map();
+
+async function probe(target, timeoutMs, kv, log) {
+  const shared = target === github && kv;
+  if (shared) {
+    try {
+      const saved = JSON.parse(await kv.get(githubKey) || 'null');
+      if (saved?.url === github.url && saved.name === github.name && saved.type === github.type &&
+          ['healthy', 'degraded', 'unhealthy'].includes(saved.status) && Number.isFinite(Date.parse(saved.checkedAt)) &&
+          Date.parse(saved.nextCheckAt) > Date.now()) return saved;
+    } catch { log?.('health_cache_read_failed', {}, true); }
+  }
+  const sample = await checkTargetLatency(target, timeoutMs);
+  const now = Date.now();
+  const interval = target === github ? 900_000 : 60_000;
+  sample.checkedAt = new Date(now).toISOString();
+  sample.nextCheckAt = sample.retryAt ?? new Date(now + interval).toISOString();
+  if (shared) {
+    try {
+      const expirationTtl = Math.ceil((Date.parse(sample.nextCheckAt) - now) / 1000);
+      await kv.put(githubKey, JSON.stringify(sample), { expirationTtl });
+    } catch { log?.('health_cache_write_failed', {}, true); }
+  }
+  return sample;
+}
+
+async function cachedProbe(target, timeoutMs, { kv, log }) {
+  const saved = local.get(target);
+  if (saved && Date.parse(saved.nextCheckAt) > Date.now()) return saved;
+  if (!inFlight.has(target)) {
+    const pending = probe(target, timeoutMs, kv, log).then(sample => {
+      local.set(target, sample);
+      return sample;
+    }).finally(() => inFlight.delete(target));
+    inFlight.set(target, pending);
+  }
+  return inFlight.get(target);
+}
+
+export async function checkAllTargets(timeoutMs, options = {}) {
+  const results = await Promise.all(healthCheckTargets.map(target => cachedProbe(target, timeoutMs, options)));
 
   const summary = {
     total: results.length,
@@ -115,6 +190,7 @@ async function updateDailyStats(KV, dateKey, checkResults) {
 
     // 更新每个目标的统计
     checkResults.targets.forEach(target => {
+      if (target.checkedAt && target.checkedAt.slice(0, 10) !== dateKey) return;
       if (!stats.targets[target.name]) {
         stats.targets[target.name] = {
           name: target.name,
@@ -129,6 +205,11 @@ async function updateDailyStats(KV, dateKey, checkResults) {
       }
 
       const targetStats = stats.targets[target.name];
+      // A cooldown can span several cron ticks. Count the observation only once.
+      if (target.checkedAt) {
+        if (targetStats.lastCheckedAt === target.checkedAt) return;
+        targetStats.lastCheckedAt = target.checkedAt;
+      }
 
       if (target.latency === 'timeout') {
         targetStats.timeoutCount++;
@@ -173,7 +254,10 @@ export async function get30DayStats(KV, log) {
       date.setUTCDate(date.getUTCDate() - 29 + i);
       return date.toISOString().slice(0, 10);
     });
-    const dailyStats = await Promise.all(dates.map(date => KV.get(`stats:daily:${date}`)));
+    const keys = dates.map(date => `stats:daily:${date}`);
+    // Workers KV supports a multi-key read. Leave headroom for HTTP probes and redirects.
+    const batch = typeof KV.getWithMetadata === 'function' ? await KV.get(keys, 'text') : null;
+    const dailyStats = batch instanceof Map ? keys.map(key => batch.get(key)) : await Promise.all(keys.map(key => KV.get(key)));
     let healthy = 0, attempts = 0;
     dailyStats.forEach((statsJson, index) => {
       const point = { date: dates[index], checks: 0, avgLatency: null, availability: null };

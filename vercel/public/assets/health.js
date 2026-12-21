@@ -6,17 +6,24 @@ const message = document.querySelector('#message');
 let busy = false;
 let timer;
 
-function bindSnapshot(selected = '') {
-  const time = document.querySelector('time');
-  time.textContent = new Date(time.dateTime).toLocaleString('zh-CN', { hour12: false, timeZoneName: 'short' });
+function bindSnapshot(selected = '', type = '') {
+  for (const time of document.querySelectorAll('#snapshot time')) {
+    const date = new Date(time.dateTime);
+    time.textContent = date.toLocaleString('zh-CN', { hour12: false, timeZoneName: 'short' });
+  }
   const filter = document.querySelector('#filter');
   const rows = [...document.querySelectorAll('#nodes tbody tr')];
-  filter.hidden = false;
+  const kind = document.querySelector('#kind');
+  filter.hidden = kind.hidden = false;
   filter.value = selected;
+  kind.value = type;
   function apply() {
-    for (const row of rows) row.hidden = !!filter.value && row.dataset.state !== filter.value;
+    for (const row of rows) {
+      row.hidden = (!!filter.value && row.dataset.state !== filter.value) || (!!kind.value && row.dataset.type !== kind.value);
+    }
     document.querySelector('#no-match').hidden = rows.some(row => !row.hidden);
   }
+  kind.addEventListener('change', apply);
   filter.addEventListener('change', apply);
   apply();
 }
@@ -31,20 +38,23 @@ async function update() {
   busy = true;
   schedule();
   refresh.setAttribute('aria-busy', 'true');
-  message.textContent = '正在探测各节点…';
+  message.textContent = '正在更新节点状态…';
   try {
     const response = await fetch('/health', { cache: 'no-store', signal: AbortSignal.timeout(25000) });
     if (!response.ok) throw new Error('Refresh failed');
     const page = new DOMParser().parseFromString(await response.text(), 'text/html');
     const next = page.querySelector('#snapshot');
-    if (!next?.querySelector('#filter') || !next.querySelector('time')) throw new Error('Invalid snapshot');
+    if (!next?.querySelector('#filter') || !next.querySelector('#kind') || !next.querySelector('time')) throw new Error('Invalid snapshot');
     const selected = document.querySelector('#filter').value;
+    const type = document.querySelector('#kind').value;
     const focused = document.activeElement.id;
-    const details = next.querySelector('details');
-    if (details) details.open = !!document.querySelector('#history details[open]');
+    for (const selector of ['#history details', '#all-latencies']) {
+      const details = next.querySelector(selector);
+      if (details) details.open = !!document.querySelector(selector)?.open;
+    }
     document.querySelector('#snapshot').replaceWith(next);
-    bindSnapshot(selected);
-    if (focused === 'filter') document.getElementById(focused).focus({ preventScroll: true });
+    bindSnapshot(selected, type);
+    if (focused === 'filter' || focused === 'kind') document.getElementById(focused).focus({ preventScroll: true });
     message.textContent = '';
   } catch {
     message.textContent = '本次刷新失败，已保留上次的探测结果。';

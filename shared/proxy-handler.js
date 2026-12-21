@@ -7,7 +7,7 @@ import { renderHealth } from '../web/health.js';
 
 async function healthResponse(format, kv, settings, log) {
   const [checks, stats30d] = await Promise.all([
-    checkAllTargets(settings.healthTimeoutMs), get30DayStats(kv, log)
+    checkAllTargets(settings.healthTimeoutMs, { kv, log }), get30DayStats(kv, log)
   ]);
   const { healthy, unhealthy, total } = checks.summary;
   const data = {

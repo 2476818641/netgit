@@ -13,7 +13,7 @@ export default {
     const settings = runtimeSettings(env);
     const log = logger('cloudflare', settings.logLevel, crypto.randomUUID());
     if (!env.KV) return log('scheduled_skipped', { reason: 'kv_not_bound' });
-    const results = await checkAllTargets(settings.healthTimeoutMs);
+    const results = await checkAllTargets(settings.healthTimeoutMs, { kv: env.KV, log });
     if (!await saveHealthCheckToKV(env.KV, results)) {
       log('kv_write_failed', {}, true);
       throw new Error('Failed to persist health check');

@@ -196,7 +196,7 @@ function resolveRoute(url) {
 }
 
 // ../shared/runtime.js
-var VERSION = "1.5.0";
+var VERSION = "1.5.1";
 function integer(value, fallback, min, max) {
   if (!/^\d+$/.test(String(value))) return fallback;
   const n = Number(value);
@@ -219,17 +219,47 @@ function logger(platform, level, requestId) {
 }
 
 // ../shared/health-checker.js
+var github = { name: "GitHub", url: "https://api.github.com", type: "api" };
+var source = (name, prefix, type, path = "/") => {
+  const { type: mode, target } = proxyRules[prefix];
+  const base = mode === "host" && !target.startsWith("https://") ? `https://${target}` : target;
+  return { name, type, url: base + path };
+};
+var registry = (name, prefix) => ({ ...source(name, prefix, "registry", "/v2/"), expectedStatuses: [401] });
 var healthCheckTargets = [
-  { name: "GitHub", url: "https://api.github.com", type: "api" },
-  { name: "GitHub Raw", url: "https://raw.githubusercontent.com", type: "cdn" },
+  github,
+  { name: "GitHub 主站", url: "https://github.com/", type: "web" },
+  { name: "GitHub Raw", url: "https://raw.githubusercontent.com/github/gitignore/main/Node.gitignore", type: "cdn" },
   { name: "GitLab", url: "https://gitlab.com", type: "api" },
-  { name: "Docker Hub", url: "https://registry-1.docker.io/v2/", type: "registry", expectedStatuses: [401] },
-  { name: "NPM Registry", url: "https://registry.npmjs.org", type: "registry" },
-  { name: "PyPI", url: "https://pypi.org", type: "registry" },
-  { name: "jsDelivr CDN", url: "https://cdn.jsdelivr.net", type: "cdn" },
-  { name: "Unpkg CDN", url: "https://unpkg.com", type: "cdn" },
-  { name: "AI API 聚合", url: "https://ai.zyyun.xyz", type: "api" }
+  { name: "Bitbucket", url: "https://bitbucket.org/", type: "web" },
+  { name: "Gitee", url: "https://gitee.com/", type: "web" },
+  { name: "CODING", url: "https://coding.net/", type: "web" },
+  registry("Docker Hub", "/dockerproxy/"),
+  registry("GHCR", "/ghcr/"),
+  registry("GCR", "/gcr/"),
+  registry("Quay.io", "/quay/"),
+  source("NPM Registry", "/npm/", "registry"),
+  source("PyPI", "/pypi/", "registry"),
+  source("Maven Central", "/maven/", "registry"),
+  source("jsDelivr CDN", "/jsdelivr/", "cdn"),
+  source("Unpkg CDN", "/unpkg/", "cdn"),
+  { name: "cdnjs", url: "https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js", type: "cdn" },
+  source("Imgur", "/imgur/", "file"),
+  source("Catbox", "/catbox/", "file"),
+  { name: "Postimages", url: "https://i.postimg.cc/", type: "file" },
+  source("AI API 聚合", "/ai/", "api"),
+  source("WebSSH", "/ssh/", "web")
 ];
+function githubCooldown(response) {
+  const now = Date.now();
+  const retry = response.headers.get("retry-after");
+  const retryAt = retry && /^\d+$/.test(retry) ? now + Number(retry) * 1e3 : Date.parse(retry);
+  const exhausted = response.headers.get("x-ratelimit-remaining") === "0";
+  const reset = exhausted ? Number(response.headers.get("x-ratelimit-reset")) * 1e3 : 0;
+  const rateLimited = response.status === 429 || exhausted || !!retry;
+  const until = Math.max(now + 18e5, ...[retryAt, reset].filter((t) => t > now && t <= 864e13));
+  return { rateLimited, retryAt: new Date(until).toISOString() };
+}
 async function checkTargetLatency(target, timeoutMs = 5e3) {
   const startTime = Date.now();
   const controller = new AbortController();
@@ -249,6 +279,7 @@ async function checkTargetLatency(target, timeoutMs = 5e3) {
       status: available ? "healthy" : response.status >= 500 ? "unhealthy" : "degraded",
       latency,
       statusCode: response.status,
+      ...target === github && [403, 429].includes(response.status) ? githubCooldown(response) : {},
       available
     };
   } catch (error) {
@@ -266,10 +297,48 @@ async function checkTargetLatency(target, timeoutMs = 5e3) {
     clearTimeout(timeoutId);
   }
 }
-async function checkAllTargets(timeoutMs) {
-  const results = await Promise.all(
-    healthCheckTargets.map((target) => checkTargetLatency(target, timeoutMs))
-  );
+var githubKey = "health-cache:github-api:v1";
+var local = /* @__PURE__ */ new Map();
+var inFlight = /* @__PURE__ */ new Map();
+async function probe(target, timeoutMs, kv, log) {
+  const shared = target === github && kv;
+  if (shared) {
+    try {
+      const saved = JSON.parse(await kv.get(githubKey) || "null");
+      if (saved?.url === github.url && saved.name === github.name && saved.type === github.type && ["healthy", "degraded", "unhealthy"].includes(saved.status) && Number.isFinite(Date.parse(saved.checkedAt)) && Date.parse(saved.nextCheckAt) > Date.now()) return saved;
+    } catch {
+      log?.("health_cache_read_failed", {}, true);
+    }
+  }
+  const sample = await checkTargetLatency(target, timeoutMs);
+  const now = Date.now();
+  const interval = target === github ? 9e5 : 6e4;
+  sample.checkedAt = new Date(now).toISOString();
+  sample.nextCheckAt = sample.retryAt ?? new Date(now + interval).toISOString();
+  if (shared) {
+    try {
+      const expirationTtl = Math.ceil((Date.parse(sample.nextCheckAt) - now) / 1e3);
+      await kv.put(githubKey, JSON.stringify(sample), { expirationTtl });
+    } catch {
+      log?.("health_cache_write_failed", {}, true);
+    }
+  }
+  return sample;
+}
+async function cachedProbe(target, timeoutMs, { kv, log }) {
+  const saved = local.get(target);
+  if (saved && Date.parse(saved.nextCheckAt) > Date.now()) return saved;
+  if (!inFlight.has(target)) {
+    const pending = probe(target, timeoutMs, kv, log).then((sample) => {
+      local.set(target, sample);
+      return sample;
+    }).finally(() => inFlight.delete(target));
+    inFlight.set(target, pending);
+  }
+  return inFlight.get(target);
+}
+async function checkAllTargets(timeoutMs, options = {}) {
+  const results = await Promise.all(healthCheckTargets.map((target) => cachedProbe(target, timeoutMs, options)));
   const summary = {
     total: results.length,
     healthy: results.filter((r) => r.status === "healthy").length,
@@ -310,6 +379,7 @@ async function updateDailyStats(KV, dateKey, checkResults) {
     };
     stats.checkCount++;
     checkResults.targets.forEach((target) => {
+      if (target.checkedAt && target.checkedAt.slice(0, 10) !== dateKey) return;
       if (!stats.targets[target.name]) {
         stats.targets[target.name] = {
           name: target.name,
@@ -323,6 +393,10 @@ async function updateDailyStats(KV, dateKey, checkResults) {
         };
       }
       const targetStats = stats.targets[target.name];
+      if (target.checkedAt) {
+        if (targetStats.lastCheckedAt === target.checkedAt) return;
+        targetStats.lastCheckedAt = target.checkedAt;
+      }
       if (target.latency === "timeout") {
         targetStats.timeoutCount++;
       } else if (!target.error && Number.isFinite(target.latency)) {
@@ -358,7 +432,9 @@ async function get30DayStats(KV, log) {
       date.setUTCDate(date.getUTCDate() - 29 + i);
       return date.toISOString().slice(0, 10);
     });
-    const dailyStats = await Promise.all(dates.map((date) => KV.get(`stats:daily:${date}`)));
+    const keys = dates.map((date) => `stats:daily:${date}`);
+    const batch = typeof KV.getWithMetadata === "function" ? await KV.get(keys, "text") : null;
+    const dailyStats = batch instanceof Map ? keys.map((key) => batch.get(key)) : await Promise.all(keys.map((key) => KV.get(key)));
     let healthy = 0, attempts = 0;
     dailyStats.forEach((statsJson, index) => {
       const point = { date: dates[index], checks: 0, avgLatency: null, availability: null };
@@ -594,21 +670,25 @@ var headings = { healthy: "正常运行", degraded: "部分服务降级", unheal
 var hasResponse = (t) => Number.isFinite(t.latency) && !t.error;
 var time = (t) => hasResponse(t) ? `${t.latency} ms` : t.error === "timeout" ? "超时" : "连接失败";
 var percent = (value) => value == null ? "—" : `${escapeHtml(value)}%`;
+var displayName = (t) => t.name === "GitHub" ? "GitHub API" : escapeHtml(t.name);
+var dateTime = (value) => `<time datetime="${escapeHtml(value)}">${escapeHtml(value.slice(0, 19).replace("T", " "))} UTC</time>`;
 function metric(type, label, value, unit, note) {
   return `<article class="metric"><h3>${icon(type)}${label}</h3>
     <b>${escapeHtml(value)}</b> ${escapeHtml(unit)}<small>${escapeHtml(note)}</small></article>`;
 }
 function latencyChart(targets) {
   const max = Math.max(1, ...targets.filter(hasResponse).map((t) => t.latency));
-  return targets.map((t) => `<div class="latency ${t.status}"><span>${escapeHtml(t.name)}</span>
-    <meter min="0" max="${max}" value="${hasResponse(t) ? t.latency : 0}" aria-label="${escapeHtml(t.name)} 延迟">${time(t)}</meter>
-    <code>${time(t)}</code></div>`).join("\n");
+  const sorted = [...targets].sort((a, b) => (hasResponse(b) ? b.latency : Infinity) - (hasResponse(a) ? a.latency : Infinity));
+  const bar = (t) => `<div class="latency ${t.status}"><span>${displayName(t)}</span>
+    <meter min="0" max="${max}" value="${hasResponse(t) ? t.latency : 0}" aria-label="${displayName(t)} 延迟">${time(t)}</meter>
+    <code>${time(t)}</code></div>`;
+  return sorted.slice(0, 8).map(bar).join("") + (sorted.length > 8 ? `<details id="all-latencies"><summary>其余 ${sorted.length - 8} 个节点</summary>${sorted.slice(8).map(bar).join("")}</details>` : "");
 }
 function trend(stats) {
   if (!stats?.summary.totalChecks) {
     const reason = stats ? "尚未采集到历史记录" : "历史存储未绑定或当前不可用";
     return `<div class="empty">${icon("chart")}<strong>${reason}</strong>
-      <p>由绑定同一 KV 的 Worker 定时采集。<br>手动刷新只更新实时探测，不写入历史。</p></div>`;
+      <p>由绑定同一 KV 的 Worker 定时采集。<br>看板刷新不增加历史采样。</p></div>`;
   }
   const days = stats.daily;
   const max = Math.max(1, ...days.map((d) => d.avgLatency ?? 0));
@@ -633,8 +713,10 @@ function trend(stats) {
 }
 function row(t, history) {
   const hasSamples = history?.latencySamples > 0;
-  return `<tr data-state="${t.status}"><th scope="row">${escapeHtml(t.name)}<small>${escapeHtml(t.url)}</small></th>
-    <td>${escapeHtml(t.type.toUpperCase())}</td><td><span class="badge ${t.status}">${states[t.status]}</span></td>
+  const checked = t.checkedAt ? `<small>探测于 ${dateTime(t.checkedAt)}</small>` : "";
+  const next = t.name === "GitHub" && t.nextCheckAt ? `<small>最早复查 ${dateTime(t.nextCheckAt)}</small>` : "";
+  return `<tr data-state="${t.status}" data-type="${escapeHtml(t.type)}"><th scope="row">${displayName(t)}<small>${escapeHtml(t.url)}</small>${checked}${next}</th>
+    <td>${escapeHtml(t.type.toUpperCase())}</td><td><span class="badge ${t.status}">${t.rateLimited ? "降级 · 限流" : states[t.status]}</span></td>
     <td>${time(t)}</td><td>${escapeHtml(t.statusCode ?? "—")}${t.available && t.statusCode === 401 ? " (预期)" : ""}</td>
     <td>${hasSamples ? `${escapeHtml(history.avgLatency)} ms` : "—"}</td><td>${percent(history?.availability)}</td></tr>`;
 }
@@ -643,6 +725,11 @@ function renderHealth({ status, checks, stats30d, version, timestamp }) {
   const responses = targets.filter(hasResponse);
   const mean = responses.length ? Math.round(responses.reduce((sum, t) => sum + t.latency, 0) / responses.length) : null;
   const stats = stats30d?.summary;
+  const types = { api: "API", web: "网站", registry: "仓库", cdn: "CDN", file: "文件" };
+  const groups = Object.entries(types).map(([key, label]) => {
+    const group = targets.filter((t) => t.type === key);
+    return `<option value="${key}">${label} · ${group.filter((t) => t.available).length}/${group.length} 正常</option>`;
+  }).join("");
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>服务统计 · NetGit</title><link rel="stylesheet" href="/assets/health.css"><script defer src="/assets/health.js"><\/script></head>
@@ -656,29 +743,32 @@ function renderHealth({ status, checks, stats30d, version, timestamp }) {
     <a href="/health" id="refresh">${icon("refresh")}立即刷新</a></div></div>
   <div id="message" role="status"></div>
   <div id="snapshot" data-timestamp="${escapeHtml(timestamp)}">
-    <div class="stamp"><span class="badge ${status}">${headings[status]}</span> 最近检查 <time datetime="${escapeHtml(timestamp)}">${escapeHtml(timestamp.replace("T", " ").slice(0, 19))} UTC</time></div>
+    <div class="stamp"><span class="badge ${status}">${headings[status]}</span> 看板更新 ${dateTime(timestamp)}</div>
     <section class="metrics" aria-label="关键指标">
       ${metric("pulse", "健康节点", s.healthy, `/ ${s.total}`, `降级 ${s.degraded} · 异常 ${s.unhealthy}`)}
       ${metric("clock", "平均响应", mean ?? "—", mean == null ? "" : "ms", `收到 ${responses.length} 个 HTTP 响应`)}
       ${metric("chart", "30 天可用率", stats?.availability ?? "—", stats?.availability == null ? "" : "%", "按有效探测次数加权")}
       ${metric("nodes", "30 天采样", stats?.totalChecks ?? "—", stats ? "次" : "", stats ? `${stats.daysWithData} 天有记录` : "暂无历史数据")}
     </section>
-    <section class="panels"><article><div class="bar"><h2>节点延迟</h2><span>本次探测</span></div>${latencyChart(targets)}</article>
+    <section class="panels"><article><div class="bar"><h2>节点延迟</h2><span>无响应优先 · 延迟降序</span></div>${latencyChart(targets)}</article>
       <article id="history"><div class="bar"><h2>响应趋势</h2><span>30 天 · 日均 ms</span></div>${trend(stats30d)}</article></section>
-    <article id="nodes"><div class="bar"><h2>节点明细</h2><select hidden aria-label="筛选节点状态" id="filter"><option value="">所有状态</option>
-      ${Object.entries(states).map(([key, name]) => `<option value="${key}">${name} (${s[key]})</option>`).join("")}</select></div>
-      <div class="table"><table><thead><tr><th>探测目标</th><th>类型</th><th>状态</th><th>实时延迟</th><th>HTTP</th><th>30 天均值</th><th>30 天可用率</th></tr></thead>
+    <article id="nodes"><div class="bar"><h2>节点明细</h2><div class="filters">
+      <select hidden aria-label="筛选站点类型" id="kind"><option value="">全部类型</option>${groups}</select>
+      <select hidden aria-label="筛选节点状态" id="filter"><option value="">所有状态</option>
+      ${Object.entries(states).map(([key, name]) => `<option value="${key}">${name} (${s[key]})</option>`).join("")}</select></div></div>
+      <p>普通节点结果复用 60 秒。GitHub API 每 15 分钟最多检查一次，遇到 403 或 429 至少等 30 分钟，主站和 Raw 单独统计。</p>
+      <div class="table"><table><thead><tr><th>探测目标</th><th>类型</th><th>状态</th><th>最近延迟</th><th>HTTP</th><th>30 天均值</th><th>30 天可用率</th></tr></thead>
       <tbody>${targets.map((t) => row(t, stats30d?.targets[t.name])).join("\n")}</tbody></table></div>
       <p hidden id="no-match">没有符合筛选条件的节点。</p>
     </article>
-  </div><p>延迟从服务端发起 HEAD 请求时计算，不代表你的下载速度。Docker Hub 的 401 认证响应视为正常。</p>
+  </div><p>延迟从服务端发起 HEAD 请求时计算，不代表你的下载速度。四个容器仓库 /v2/ 的 401 认证响应视为正常。</p>
 </main></body></html>`;
 }
 
 // ../shared/proxy-handler.js
 async function healthResponse(format, kv, settings, log) {
   const [checks, stats30d] = await Promise.all([
-    checkAllTargets(settings.healthTimeoutMs),
+    checkAllTargets(settings.healthTimeoutMs, { kv, log }),
     get30DayStats(kv, log)
   ]);
   const { healthy, unhealthy, total } = checks.summary;
@@ -762,7 +852,7 @@ var proxy_worker_default = {
     const settings = runtimeSettings(env);
     const log = logger("cloudflare", settings.logLevel, crypto.randomUUID());
     if (!env.KV) return log("scheduled_skipped", { reason: "kv_not_bound" });
-    const results = await checkAllTargets(settings.healthTimeoutMs);
+    const results = await checkAllTargets(settings.healthTimeoutMs, { kv: env.KV, log });
     if (!await saveHealthCheckToKV(env.KV, results)) {
       log("kv_write_failed", {}, true);
       throw new Error("Failed to persist health check");

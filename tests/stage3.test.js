@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { proxyRules } from '../shared/config.js';
 import { resolveRoute } from '../shared/proxy-logic.js';
-import { get30DayStats, saveHealthCheckToKV } from '../shared/health-checker.js';
+import { get30DayStats, healthCheckTargets, saveHealthCheckToKV } from '../shared/health-checker.js';
 import { serveRequest } from '../shared/proxy-handler.js';
 import { buildProxyUrl } from '../web/assets/link.js';
 import { generateStaticHomePage } from '../web/home.js';
@@ -50,8 +50,85 @@ test('missing KV and empty KV produce different empty states, not simulated hist
   const empty = await (await run(kv)).text();
   assert.match(empty, /尚未采集到历史记录/);
   assert.doesNotMatch(empty, /class="chart"|99\.96%|0\.00%/);
-  assert.equal(kv.put.mock.callCount(), 0);
-  assert.equal(kv.get.mock.callCount(), 30);
+  assert.ok(kv.put.mock.calls.every(c => c.arguments[0] === 'health-cache:github-api:v1'));
+  assert.equal(kv.get.mock.calls.filter(c => c.arguments[0].startsWith('stats:daily:')).length, 30);
+});
+
+test('monitor covers every configured upstream and separates GitHub sites', () => {
+  assert.equal(new Set(healthCheckTargets.map(t => t.name)).size, 22);
+  const hosts = new Set(healthCheckTargets.map(t => new URL(t.url).hostname));
+  for (const rule of Object.values(proxyRules)) {
+    if (rule.type === 'health') continue;
+    const url = rule.type === 'url' ? rule.examplePath : rule.type === 'host' ? `https://${rule.target}` : rule.target;
+    assert.ok(hosts.has(new URL(url).hostname), url);
+  }
+  assert.ok(hosts.has('api.github.com'));
+});
+
+test('concurrent checks share one fetch; GitHub observes Retry-After across cold starts and cron', async t => {
+  const start = Date.UTC(2026, 4, 3, 8);
+  t.mock.timers.enable({ apis: ['Date'], now: start });
+  const records = new Map();
+  const kv = { get: async key => records.get(key), put: async (key, value) => records.set(key, value) };
+  let github = 0, other = 0;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(init.method, 'HEAD');
+    if (url === 'https://api.github.com') {
+      github++;
+      if (github === 1) return new Response(null, { status: 429, headers: { 'Retry-After': '3600' } });
+    } else other++;
+    return new Response(null);
+  });
+  const first = await import('../shared/health-checker.js?cold-start');
+  const run = module => module.checkAllTargets(5000, { kv });
+  const results = await Promise.all(Array.from({ length: 8 }, () => run(first)));
+  assert.equal(github, 1);
+  assert.equal(other, healthCheckTargets.length - 1);
+  const api = results[0].targets.find(t => t.name === 'GitHub');
+  assert.equal(api.rateLimited, true);
+  assert.equal(api.status, 'degraded');
+  assert.equal(Date.parse(api.nextCheckAt), start + 3_600_000);
+  await saveHealthCheckToKV(kv, results[0]);
+  t.mock.timers.tick(60_000);
+  await run(first);
+  assert.equal(github, 1);
+  assert.equal(other, 2 * (healthCheckTargets.length - 1));
+  t.mock.timers.tick(1_740_000);
+  const second = await import('../shared/health-checker.js?another-worker');
+  await saveHealthCheckToKV(kv, await run(second));
+  assert.equal(github, 1);
+  assert.equal((await get30DayStats(kv)).targets.GitHub.degradedCount, 1);
+  t.mock.timers.tick(1_800_000);
+  const fresh = (await run(second)).targets.find(t => t.name === 'GitHub');
+  assert.equal(github, 2);
+  assert.equal(fresh.status, 'healthy');
+  assert.equal(Date.parse(fresh.nextCheckAt) - Date.parse(fresh.checkedAt), 900_000);
+});
+
+test('403 cooldown never hides denial or mislabels plain forbidden as quota exhaustion', async t => {
+  const start = Date.UTC(2026, 4, 6);
+  t.mock.timers.enable({ apis: ['Date'], now: start });
+  let headers = {};
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 403, headers }));
+  const { checkAllTargets } = await import('../shared/health-checker.js?forbidden');
+  const api = async () => (await checkAllTargets()).targets.find(t => t.name === 'GitHub');
+  const first = await api();
+  assert.equal(first.status, 'degraded');
+  assert.equal(first.rateLimited, false);
+  assert.equal(Date.parse(first.nextCheckAt), start + 1_800_000);
+  t.mock.timers.tick(1_800_000);
+  headers = { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(start / 1000 + 5400) };
+  const next = await api();
+  assert.equal(next.rateLimited, true);
+  assert.equal(Date.parse(next.nextCheckAt), start + 5_400_000);
+});
+
+test('Workers KV reads all UTC buckets in one batch', async () => {
+  const kv = { getWithMetadata() {}, async get(keys) {
+    assert.equal(keys.length, 30);
+    return new Map([[keys[29], JSON.stringify({ checkCount: 1, targets: {} })]]);
+  } };
+  assert.equal((await get30DayStats(kv)).summary.totalChecks, 1);
 });
 
 test('daily aggregation weights attempts, preserves UTC gaps, omits missing latency', async t => {

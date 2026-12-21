@@ -89,6 +89,10 @@ meter::-moz-meter-bar { background: var(--tone); border-radius: 5px; }
 summary { color: var(--accent); margin-top: 19px; font-size: 13px; }
 select { color: var(--text); background: #1c2533; border: var(--border); border-radius: 7px; padding: 7px; }
 .table { overflow-x: auto; }
+#nodes .bar, .filters { display: flex; flex-wrap: wrap; gap: 8px; }
+#nodes th[scope] { min-width: 210px; width: 33%; white-space: normal; overflow-wrap: anywhere; }
+#nodes time { font-size: 12px; font-family: inherit; }
+@media (max-width: 760px) { #nodes th[scope] { width: auto; min-width: 0; } }
 table { border-collapse: collapse; width: 100%; text-align: left; font-size: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 td, th { border-bottom: var(--border); padding: 13px 12px; }
 th { font-weight: 500; }
