@@ -8,7 +8,7 @@ export function generateHomeForPlatform(platformName, output, domain) {
   if (origin && !/^https?:\/\//.test(origin)) throw new Error('NETGIT_HOME_DOMAIN must be an HTTP(S) URL');
   const assets = path.join(path.dirname(output), 'assets');
   mkdirSync(assets, { recursive: true });
-  for (const name of ['home.js', 'home.css', 'health.css']) {
+  for (const name of ['home.js', 'link.js', 'home.css', 'health.css', 'health.js']) {
     copyFileSync(new URL(`../web/assets/${name}`, import.meta.url), path.join(assets, name));
   }
   writeFileSync(output, generateStaticHomePage(platformName, origin));

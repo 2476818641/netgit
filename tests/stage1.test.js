@@ -191,6 +191,6 @@ test('Homepage count equals the number of non-health rule cards', () => {
   for (const platform of ['Cloudflare Pages', 'Cloudflare Workers', 'Netlify', 'Vercel']) {
     const html = generateStaticHomePage(platform, url(''));
     assert.equal(html.match(/class="rule-card"/g).length, count);
-    assert.ok(html.includes(`class="stat-number">${count}</div>`));
+    assert.ok(html.includes(`id="count">${count}</span>`));
   }
 });

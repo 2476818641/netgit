@@ -130,11 +130,11 @@ async function updateDailyStats(KV, dateKey, checkResults) {
 
       const targetStats = stats.targets[target.name];
 
-      if (target.latency !== 'timeout') {
+      if (target.latency === 'timeout') {
+        targetStats.timeoutCount++;
+      } else if (!target.error && Number.isFinite(target.latency)) {
         targetStats.totalLatency += target.latency;
         targetStats.latencyCount++;
-      } else {
-        targetStats.timeoutCount++;
       }
 
       if (target.status === 'healthy') targetStats.healthyCount++;
@@ -157,6 +157,7 @@ export async function get30DayStats(KV, log) {
 
   const results = {
     period: '30d',
+    daily: [],
     targets: {},
     summary: {
       totalChecks: 0,
@@ -166,27 +167,30 @@ export async function get30DayStats(KV, log) {
 
   try {
     const today = new Date();
-    const promises = [];
-
-    // 获取最近30天的每日统计
-    for (let i = 0; i < 30; i++) {
+    // Read each daily aggregate once. Missing UTC days remain gaps, not 0% outages.
+    const dates = Array.from({ length: 30 }, (_, i) => {
       const date = new Date(today);
-      date.setUTCDate(date.getUTCDate() - i);
-      const dateKey = date.toISOString().split('T')[0];
-      promises.push(KV.get(`stats:daily:${dateKey}`));
-    }
-
-    const dailyStats = await Promise.all(promises);
-
-    // 汇总30天数据
-    dailyStats.forEach(statsJson => {
+      date.setUTCDate(date.getUTCDate() - 29 + i);
+      return date.toISOString().slice(0, 10);
+    });
+    const dailyStats = await Promise.all(dates.map(date => KV.get(`stats:daily:${date}`)));
+    let healthy = 0, attempts = 0;
+    dailyStats.forEach((statsJson, index) => {
+      const point = { date: dates[index], checks: 0, avgLatency: null, availability: null };
+      results.daily.push(point);
       if (!statsJson) return;
 
       const dayStats = JSON.parse(statsJson);
+      if (!dayStats.checkCount) return;
+      point.checks = dayStats.checkCount;
       results.summary.totalChecks += dayStats.checkCount;
       results.summary.daysWithData++;
-
+      let dayHealthy = 0, dayAttempts = 0, latency = 0, samples = 0;
       Object.values(dayStats.targets).forEach(target => {
+        dayHealthy += target.healthyCount;
+        dayAttempts += target.healthyCount + target.degradedCount + target.unhealthyCount;
+        latency += target.totalLatency;
+        samples += target.latencyCount;
         if (!results.targets[target.name]) {
           results.targets[target.name] = {
             name: target.name,
@@ -210,7 +214,12 @@ export async function get30DayStats(KV, log) {
         t.unhealthyCount += target.unhealthyCount;
         t.timeoutCount += target.timeoutCount;
       });
+      if (samples) point.avgLatency = Math.round(latency / samples);
+      if (dayAttempts) point.availability = (dayHealthy / dayAttempts * 100).toFixed(2);
+      healthy += dayHealthy;
+      attempts += dayAttempts;
     });
+    results.summary.availability = attempts ? (healthy / attempts * 100).toFixed(2) : null;
 
     // 计算平均值和可用率
     Object.values(results.targets).forEach(target => {
@@ -223,7 +232,8 @@ export async function get30DayStats(KV, log) {
         target.availability = (target.healthyCount / totalAttempts * 100).toFixed(2);
       }
 
-      // 清理不需要的原始数据
+      // Distinguish no responses from a valid zero-millisecond measurement.
+      target.latencySamples = target.latencyCount;
       delete target.totalLatency;
       delete target.latencyCount;
     });

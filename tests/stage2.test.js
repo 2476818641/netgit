@@ -31,12 +31,14 @@ test('each published proxy example reaches the same target through all three ada
   const examples = [...html.matchAll(/data-path="([^"]+)"/g)].map(m => m[1]);
   const rules = Object.entries(proxyRules).filter(([, rule]) => rule.type !== 'health');
   assert.equal(examples.length, rules.length);
-  for (const [i, [prefix, rule]] of rules.entries()) {
+  for (const [prefix, rule] of rules) {
     const example = rule.examplePath.trim();
+    const path = prefix + (rule.type === 'url' ? example.replace(/^https:\/\//, '') : example);
+    assert.ok(examples.includes(path), `Missing ${path}`);
     const base = rule.type === 'host' ? `https://${rule.target}` : rule.target;
     const expected = rule.type === 'url' ? example : `${base}/${example}`;
     for (const run of platforms) {
-      const res = await run(examples[i]);
+      const res = await run(path);
       assert.equal(res.status, 200, prefix);
       assert.equal(await res.text(), expected, prefix);
     }

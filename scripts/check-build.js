@@ -12,11 +12,13 @@ for (const dir of ['pages/build', 'worker/public', 'netlify/build', 'vercel/publ
   assert.match(html, /href="\/assets\/home.css"/);
   assert.match(html, /src="\/assets\/home.js"/);
   assert.doesNotMatch(html, /<style|onclick=/);
-  for (const file of ['home.css', 'home.js', 'health.css']) {
+  for (const file of ['home.css', 'home.js', 'link.js', 'health.css', 'health.js']) {
     assert.equal(read(`${dir}/assets/${file}`), read(`web/assets/${file}`), `${dir}/${file}`);
   }
 }
-new Script(read('web/assets/home.js'));
+new Script(read('web/assets/health.js'));
+const { build } = await import('esbuild');
+await build({ entryPoints: ['pages/build/assets/home.js'], bundle: true, write: false, platform: 'browser' });
 
 // Import from a data URL: relative imports cannot accidentally resolve from the checkout.
 const bundle = Buffer.from(read('pages/build/_worker.js')).toString('base64');
@@ -29,7 +31,10 @@ try {
   });
   assert.equal(await (await run('/assets/home.js')).text(), read('web/assets/home.js'));
   assert.equal(await (await run('/npm/vue')).text(), 'https://registry.npmjs.org/vue');
-  assert.match(await (await run('/health')).text(), /href="\/assets\/health.css"/);
+  const dashboard = await (await run('/health')).text();
+  assert.match(dashboard, /href="\/assets\/health.css"/);
+  assert.match(dashboard, /src="\/assets\/health.js"/);
+  assert.match(dashboard, /id="snapshot"/);
   const report = await (await run('/health/json')).json();
   assert.equal(report.version, VERSION);
   assert.equal(report.checks.summary.healthy, report.checks.summary.total);

@@ -1,345 +1,94 @@
-<!DOCTYPE html>
-<html lang="zh-CN" data-theme="light">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>NetGit - 开源多平台代理服务</title>
-  <meta name="description" content="NetGit: 开源多平台代理服务，支持 Cloudflare、Netlify 和 Vercel，为 GitHub、Docker Hub、NPM、PyPI 等资源提供代理。">
-  <meta name="keywords" content="NetGit, 代理服务, 开源, Cloudflare Pages, Netlify, Vercel, GitHub代理, Docker代理, Catbox代理, Koyeb代理, 反向代理, CDN, 部署, Host模式">
-  <meta property="og:type" content="website">
-  <meta property="og:url" content="">
-  <meta property="og:title" content="NetGit - 开源多平台代理服务">
-  <meta property="og:description" content="NetGit: 开源多平台代理服务，支持 Cloudflare、Netlify 和 Vercel，为 GitHub、Docker Hub、NPM、PyPI 等资源提供代理。">
-  <meta name="twitter:card" content="summary">
-  <meta name="twitter:url" content="">
-  <meta name="twitter:title" content="NetGit - 开源多平台代理服务">
-  <meta name="twitter:description" content="NetGit: 开源多平台代理服务，支持 Cloudflare、Netlify 和 Vercel，为 GitHub、Docker Hub、NPM、PyPI 等资源提供代理。">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20100%20100'%3E%3Ctext%20y%3D'.9em'%20font-size%3D'90'%3E%F0%9F%9A%80%3C%2Ftext%3E%3C%2Fsvg%3E">
-  <link rel="stylesheet" href="/assets/home.css">
-  <script src="/assets/home.js" defer></script>
-</head>
-<body>
-  <button id="theme-toggle" type="button" title="切换深色/浅色模式" aria-label="切换深色/浅色模式"></button>
-  <main class="container">
-    <h1>欢迎访问 NetGit 代理服务</h1>
-    <p>
-      这是一个由 <strong>Netlify</strong> 托管的 NetGit 服务入口 (<span id="service-host">本站</span>)。
-      本服务旨在提供灵活、快速的代理能力，帮助您轻松访问 GitHub、Docker Hub、NPM、PyPI 等资源。
-    </p>
-    <div class="stats">
-      <div class="stat-item">
-        <div class="stat-number">16</div>
-        <div class="stat-label">代理规则</div>
-      </div>
-      <div class="stat-item">
-        <div class="stat-number"><a href="/health">查看状态</a></div>
-        <div class="stat-label">健康检查</div>
-      </div>
-    </div>
-    <h2>🚀 NetGit 代理规则列表</h2>
-    <p>以下是该服务当前支持的代理规则，点击 📋 按钮可快速复制使用示例。</p>
-
-    <div class="rule-card">
-      <div class="rule-header">
-        <h3>AI API 聚合代理</h3>
-        <span class="badge badge-path">路径映射</span>
-      </div>
-      <ul>
-        <li><strong>代理路径:</strong> <code>/ai/</code></li>
-        <li><strong>目标源站:</strong> <code>https://ai.zyyun.xyz</code></li>
-        <li>
-          <strong>使用示例:</strong>
-          <div class="example-container">
-            <pre><code id="example--ai-" data-path="/ai/v1/chat/completions">/ai/v1/chat/completions</code></pre>
-            <button class="copy-btn" type="button" data-copy="example--ai-" title="复制示例" aria-label="复制 /ai/ 示例">📋</button>
-          </div>
-        </li>
-      </ul>
-    </div>
-
-    <div class="rule-card">
-      <div class="rule-header">
-        <h3>GitHub 资源代理</h3>
-        <span class="badge badge-url">URL 参数</span>
-      </div>
-      <ul>
-        <li><strong>代理路径:</strong> <code>/ghproxy/</code></li>
-
-        <li>
-          <strong>使用示例:</strong>
-          <div class="example-container">
-            <pre><code id="example--ghproxy-" data-path="/ghproxy/github.com/louislam/uptime-kuma/archive/refs/tags/2.0.2.zip">/ghproxy/github.com/louislam/uptime-kuma/archive/refs/tags/2.0.2.zip</code></pre>
-            <button class="copy-btn" type="button" data-copy="example--ghproxy-" title="复制示例" aria-label="复制 /ghproxy/ 示例">📋</button>
-          </div>
-        </li>
-      </ul>
-    </div>
-
-    <div class="rule-card">
-      <div class="rule-header">
-        <h3>GitLab 资源代理</h3>
-        <span class="badge badge-url">URL 参数</span>
-      </div>
-      <ul>
-        <li><strong>代理路径:</strong> <code>/gitlab/</code></li>
-
-        <li>
-          <strong>使用示例:</strong>
-          <div class="example-container">
-            <pre><code id="example--gitlab-" data-path="/gitlab/gitlab.com/username/project/-/archive/main/project-main.zip">/gitlab/gitlab.com/username/project/-/archive/main/project-main.zip</code></pre>
-            <button class="copy-btn" type="button" data-copy="example--gitlab-" title="复制示例" aria-label="复制 /gitlab/ 示例">📋</button>
-          </div>
-        </li>
-      </ul>
-    </div>
-
-    <div class="rule-card">
-      <div class="rule-header">
-        <h3>Docker Hub 镜像代理</h3>
-        <span class="badge badge-path">路径映射</span>
-      </div>
-      <ul>
-        <li><strong>代理路径:</strong> <code>/dockerproxy/</code></li>
-        <li><strong>目标源站:</strong> <code>https://registry-1.docker.io</code></li>
-        <li>
-          <strong>使用示例:</strong>
-          <div class="example-container">
-            <pre><code id="example--dockerproxy-" data-path="/dockerproxy/v2/">/dockerproxy/v2/</code></pre>
-            <button class="copy-btn" type="button" data-copy="example--dockerproxy-" title="复制示例" aria-label="复制 /dockerproxy/ 示例">📋</button>
-          </div>
-        </li>
-      </ul>
-    </div>
-
-    <div class="rule-card">
-      <div class="rule-header">
-        <h3>Google Container Registry 代理</h3>
-        <span class="badge badge-path">路径映射</span>
-      </div>
-      <ul>
-        <li><strong>代理路径:</strong> <code>/gcr/</code></li>
-        <li><strong>目标源站:</strong> <code>https://gcr.io</code></li>
-        <li>
-          <strong>使用示例:</strong>
-          <div class="example-container">
-            <pre><code id="example--gcr-" data-path="/gcr/v2/">/gcr/v2/</code></pre>
-            <button class="copy-btn" type="button" data-copy="example--gcr-" title="复制示例" aria-label="复制 /gcr/ 示例">📋</button>
-          </div>
-        </li>
-      </ul>
-    </div>
-
-    <div class="rule-card">
-      <div class="rule-header">
-        <h3>Quay.io 容器镜像代理</h3>
-        <span class="badge badge-path">路径映射</span>
-      </div>
-      <ul>
-        <li><strong>代理路径:</strong> <code>/quay/</code></li>
-        <li><strong>目标源站:</strong> <code>https://quay.io</code></li>
-        <li>
-          <strong>使用示例:</strong>
-          <div class="example-container">
-            <pre><code id="example--quay-" data-path="/quay/v2/">/quay/v2/</code></pre>
-            <button class="copy-btn" type="button" data-copy="example--quay-" title="复制示例" aria-label="复制 /quay/ 示例">📋</button>
-          </div>
-        </li>
-      </ul>
-    </div>
-
-    <div class="rule-card">
-      <div class="rule-header">
-        <h3>GitHub Container Registry 代理</h3>
-        <span class="badge badge-path">路径映射</span>
-      </div>
-      <ul>
-        <li><strong>代理路径:</strong> <code>/ghcr/</code></li>
-        <li><strong>目标源站:</strong> <code>https://ghcr.io</code></li>
-        <li>
-          <strong>使用示例:</strong>
-          <div class="example-container">
-            <pre><code id="example--ghcr-" data-path="/ghcr/v2/">/ghcr/v2/</code></pre>
-            <button class="copy-btn" type="button" data-copy="example--ghcr-" title="复制示例" aria-label="复制 /ghcr/ 示例">📋</button>
-          </div>
-        </li>
-      </ul>
-    </div>
-
-    <div class="rule-card">
-      <div class="rule-header">
-        <h3>NPM 包注册表代理</h3>
-        <span class="badge badge-path">路径映射</span>
-      </div>
-      <ul>
-        <li><strong>代理路径:</strong> <code>/npm/</code></li>
-        <li><strong>目标源站:</strong> <code>https://registry.npmjs.org</code></li>
-        <li>
-          <strong>使用示例:</strong>
-          <div class="example-container">
-            <pre><code id="example--npm-" data-path="/npm/vue">/npm/vue</code></pre>
-            <button class="copy-btn" type="button" data-copy="example--npm-" title="复制示例" aria-label="复制 /npm/ 示例">📋</button>
-          </div>
-        </li>
-      </ul>
-    </div>
-
-    <div class="rule-card">
-      <div class="rule-header">
-        <h3>PyPI Python 包代理</h3>
-        <span class="badge badge-path">路径映射</span>
-      </div>
-      <ul>
-        <li><strong>代理路径:</strong> <code>/pypi/</code></li>
-        <li><strong>目标源站:</strong> <code>https://pypi.org</code></li>
-        <li>
-          <strong>使用示例:</strong>
-          <div class="example-container">
-            <pre><code id="example--pypi-" data-path="/pypi/simple/pip/">/pypi/simple/pip/</code></pre>
-            <button class="copy-btn" type="button" data-copy="example--pypi-" title="复制示例" aria-label="复制 /pypi/ 示例">📋</button>
-          </div>
-        </li>
-      </ul>
-    </div>
-
-    <div class="rule-card">
-      <div class="rule-header">
-        <h3>Maven Central 仓库代理</h3>
-        <span class="badge badge-path">路径映射</span>
-      </div>
-      <ul>
-        <li><strong>代理路径:</strong> <code>/maven/</code></li>
-        <li><strong>目标源站:</strong> <code>https://repo1.maven.org/maven2</code></li>
-        <li>
-          <strong>使用示例:</strong>
-          <div class="example-container">
-            <pre><code id="example--maven-" data-path="/maven/org/springframework/spring-core/">/maven/org/springframework/spring-core/</code></pre>
-            <button class="copy-btn" type="button" data-copy="example--maven-" title="复制示例" aria-label="复制 /maven/ 示例">📋</button>
-          </div>
-        </li>
-      </ul>
-    </div>
-
-    <div class="rule-card">
-      <div class="rule-header">
-        <h3>jsDelivr CDN 代理</h3>
-        <span class="badge badge-path">路径映射</span>
-      </div>
-      <ul>
-        <li><strong>代理路径:</strong> <code>/jsdelivr/</code></li>
-        <li><strong>目标源站:</strong> <code>https://cdn.jsdelivr.net</code></li>
-        <li>
-          <strong>使用示例:</strong>
-          <div class="example-container">
-            <pre><code id="example--jsdelivr-" data-path="/jsdelivr/npm/vue@3/dist/vue.global.js">/jsdelivr/npm/vue@3/dist/vue.global.js</code></pre>
-            <button class="copy-btn" type="button" data-copy="example--jsdelivr-" title="复制示例" aria-label="复制 /jsdelivr/ 示例">📋</button>
-          </div>
-        </li>
-      </ul>
-    </div>
-
-    <div class="rule-card">
-      <div class="rule-header">
-        <h3>Unpkg CDN 代理</h3>
-        <span class="badge badge-path">路径映射</span>
-      </div>
-      <ul>
-        <li><strong>代理路径:</strong> <code>/unpkg/</code></li>
-        <li><strong>目标源站:</strong> <code>https://unpkg.com</code></li>
-        <li>
-          <strong>使用示例:</strong>
-          <div class="example-container">
-            <pre><code id="example--unpkg-" data-path="/unpkg/vue@3/dist/vue.global.js">/unpkg/vue@3/dist/vue.global.js</code></pre>
-            <button class="copy-btn" type="button" data-copy="example--unpkg-" title="复制示例" aria-label="复制 /unpkg/ 示例">📋</button>
-          </div>
-        </li>
-      </ul>
-    </div>
-
-    <div class="rule-card">
-      <div class="rule-header">
-        <h3>Imgur 图片代理</h3>
-        <span class="badge badge-path">路径映射</span>
-      </div>
-      <ul>
-        <li><strong>代理路径:</strong> <code>/imgur/</code></li>
-        <li><strong>目标源站:</strong> <code>https://i.imgur.com</code></li>
-        <li>
-          <strong>使用示例:</strong>
-          <div class="example-container">
-            <pre><code id="example--imgur-" data-path="/imgur/abc123.jpg">/imgur/abc123.jpg</code></pre>
-            <button class="copy-btn" type="button" data-copy="example--imgur-" title="复制示例" aria-label="复制 /imgur/ 示例">📋</button>
-          </div>
-        </li>
-      </ul>
-    </div>
-
-    <div class="rule-card">
-      <div class="rule-header">
-        <h3>Catbox.moe 文件代理</h3>
-        <span class="badge badge-path">路径映射</span>
-      </div>
-      <ul>
-        <li><strong>代理路径:</strong> <code>/catbox/</code></li>
-        <li><strong>目标源站:</strong> <code>https://files.catbox.moe</code></li>
-        <li>
-          <strong>使用示例:</strong>
-          <div class="example-container">
-            <pre><code id="example--catbox-" data-path="/catbox/yqh1it.png">/catbox/yqh1it.png</code></pre>
-            <button class="copy-btn" type="button" data-copy="example--catbox-" title="复制示例" aria-label="复制 /catbox/ 示例">📋</button>
-          </div>
-        </li>
-      </ul>
-    </div>
-
-    <div class="rule-card">
-      <div class="rule-header">
-        <h3>Koyeb WebSSH 透明代理 (Host 模式)</h3>
-        <span class="badge badge-host">Host 模式</span>
-      </div>
-      <ul>
-        <li><strong>代理路径:</strong> <code>/ssh/</code></li>
-        <li><strong>目标源站:</strong> <code>subsequent-ardelle-bbttca23-472bd3ef.koyeb.app</code></li>
-        <li>
-          <strong>使用示例:</strong>
-          <div class="example-container">
-            <pre><code id="example--ssh-" data-path="/ssh/">/ssh/</code></pre>
-            <button class="copy-btn" type="button" data-copy="example--ssh-" title="复制示例" aria-label="复制 /ssh/ 示例">📋</button>
-          </div>
-        </li>
-      </ul>
-    </div>
-
-    <div class="rule-card">
-      <div class="rule-header">
-        <h3>通用 URL 代理（根路径）</h3>
-        <span class="badge badge-url">URL 参数</span>
-      </div>
-      <ul>
-        <li><strong>代理路径:</strong> <code>/</code></li>
-
-        <li>
-          <strong>使用示例:</strong>
-          <div class="example-container">
-            <pre><code id="example--" data-path="/raw.githubusercontent.com/ACL4SSR/ACL4SSR/refs/heads/master/Clash/config/ACL4SSR_Online.ini">/raw.githubusercontent.com/ACL4SSR/ACL4SSR/refs/heads/master/Clash/config/ACL4SSR_Online.ini</code></pre>
-            <button class="copy-btn" type="button" data-copy="example--" title="复制示例" aria-label="复制 / 示例">📋</button>
-          </div>
-        </li>
-      </ul>
-    </div>
-    <div class="note">
-      <strong>重要提示：</strong>
-      <ul>
-        <li><strong>URL 参数模式:</strong> 代理路径后必须跟上完整的、在白名单内的 URL。</li>
-        <li><strong>路径映射模式:</strong> 代理路径后直接跟上目标站点的文件路径。</li>
-        <li><strong>Host 模式:</strong> 剥离代理路径，将剩余路径转发到目标域名。</li>
-      </ul>
-      <p><strong>注意：</strong> 此页面仅为服务入口和规则说明。完整项目和部署细节请访问
-        <a href="https://github.com/2476818641/netgit" target="_blank" rel="noopener noreferrer">https://github.com/2476818641/netgit</a>。
-      </p>
-    </div>
-    <footer class="footer">
-      <p><a href="https://github.com/2476818641/netgit" target="_blank" rel="noopener noreferrer">查看 NetGit 源码 on GitHub</a></p>
-    </footer>
-  </main>
-</body>
-</html>
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NetGit · 代理索引</title><meta name="description" content="搜索 GitHub、Docker Hub、npm 等资源服务，生成可复制的代理地址。">
+<meta property="og:title" content="NetGit · 代理索引">
+<link rel="stylesheet" href="/assets/home.css"><script type="module" src="/assets/home.js"></script></head>
+<body><header><a href="/" class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40"/><path d="M11 29V11l18 18V11"/></svg>NetGit</a>
+<nav><a href="#services">服务目录</a><a href="/health"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12h5l4-9 4 18 4-9h5"/></svg>服务统计</a><button id="guide">使用指南</button></nav>
+<div class="tools"><a class="repo" href="https://github.com/2476818641/netgit" target="_blank" rel="noopener"><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1.5C6 1.5 1.3 6.3 1.3 12.2c0 4.7 3 8.7 7.3 10.2.5.1.7-.3.7-.6v-2c-3 .7-3.6-1.3-3.6-1.3-.5-1.3-1.3-1.6-1.3-1.6-1-.7.1-.7.1-.7 1.1.1 1.7 1.1 1.7 1.1 1 1.7 2.5 1.2 3.2.9.1-.7.4-1.2.7-1.4-2.4-.3-4.9-1.2-4.9-5.3 0-1.2.4-2.2 1.1-2.9-.1-.3-.5-1.4.1-2.9 0 0 .9-.3 3 1.1 1.7-.5 3.6-.5 5.4 0 2-1.4 2.9-1.1 2.9-1.1.6 1.5.2 2.6.1 2.9.7.7 1.1 1.7 1.1 2.9 0 4.1-2.5 5-4.9 5.3.4.3.7 1 .7 2v3c0 .3.2.7.8.6a10.7 10.7 0 0 0-3.5-20.9Z"/></svg></span>GitHub ↗</a><button id="theme-toggle" aria-label="切换深浅主题" title="切换主题">◐</button></div></header>
+<main><section class="folio"><div><div class="eyebrow">NETGIT &nbsp; / &nbsp; RESOURCE INDEX &nbsp; 01—16</div><h1>代理索引<span>.</span></h1></div><svg class="stack" viewBox="0 0 380 200" aria-hidden="true"><g stroke="#181913" stroke-width="2.5" stroke-linejoin="round">
+  <path transform="translate(45 80)" d="m25 62 142-58 123 46v10L148 120 25 72Z" fill="#f9f8f3"/>
+  <path transform="translate(45 80)" d="m25 62 123 48 142-60v10l-142 60L25 72Z" fill="#161712"/>
+  <path transform="translate(36 64)" d="m25 62 142-58 123 46v10L148 120 25 72Z" fill="#f9f8f3"/>
+  <path transform="translate(36 64)" d="m25 62 123 48 142-60v10l-142 60L25 72Z" fill="#161712"/>
+  <path transform="translate(27 48)" d="m25 62 142-58 123 46v10L148 120 25 72Z" fill="#f9f8f3"/>
+  <path transform="translate(27 48)" d="m25 62 123 48 142-60v10l-142 60L25 72Z" fill="#161712"/>
+  <path transform="translate(18 32)" d="m25 62 142-58 123 46v10L148 120 25 72Z" fill="#f9f8f3"/>
+  <path transform="translate(18 32)" d="m25 62 123 48 142-60v10l-142 60L25 72Z" fill="#161712"/>
+  <path transform="translate(9 16)" d="m25 62 142-58 123 46v10L148 120 25 72Z" fill="#f9f8f3"/>
+  <path transform="translate(9 16)" d="m25 62 123 48 142-60v10l-142 60L25 72Z" fill="#161712"/>
+  <path transform="translate(0 0)" d="m25 62 142-58 123 46v10L148 120 25 72Z" fill="#ff521f"/>
+  <path transform="translate(0 0)" d="m25 62 123 48 142-60v10l-142 60L25 72Z" fill="#ff521f"/></g>
+  <path d="m99 62 56-23 8 27 53-22" fill="none" stroke="#181913" stroke-width="10"/></svg></section>
+<div class="work"><section id="services" aria-label="服务目录">
+  <div class="bar"><label><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input id="search" type="search" placeholder="搜索名称或路径" aria-label="搜索名称或路径"></label><span>按 <kbd>/</kbd> 快速定位</span></div>
+  <div class="filters"><button data-cat="全部" aria-pressed="true">全部</button><button data-cat="代码托管" aria-pressed="false">代码托管</button><button data-cat="容器镜像" aria-pressed="false">容器镜像</button><button data-cat="包管理" aria-pressed="false">包管理</button><button data-cat="CDN" aria-pressed="false">CDN</button><button data-cat="图床" aria-pressed="false">图床</button><button data-cat="其他" aria-pressed="false">其他</button></div>
+  <div class="legend"><span>编号</span><span>服务名称</span><span>路径前缀</span></div>
+  <div id="list"><button class="rule-card" data-prefix="/ghproxy/" data-cat="代码托管" data-rule="{&quot;type&quot;:&quot;url&quot;,&quot;allowedDomains&quot;:[&quot;github.com&quot;,&quot;raw.githubusercontent.com&quot;,&quot;user-images.githubusercontent.com&quot;,&quot;avatars.githubusercontent.com&quot;,&quot;objects.githubusercontent.com&quot;,&quot;gist.github.com&quot;,&quot;github.githubassets.com&quot;,&quot;camo.githubusercontent.com&quot;,&quot;gist.githubusercontent.com&quot;]}"
+    data-path="/ghproxy/github.com/louislam/uptime-kuma/archive/refs/tags/2.0.2.zip" data-example="https://github.com/louislam/uptime-kuma/archive/refs/tags/2.0.2.zip" title="GitHub 资源代理" aria-pressed="true">
+    <small>01</small><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1.5C6 1.5 1.3 6.3 1.3 12.2c0 4.7 3 8.7 7.3 10.2.5.1.7-.3.7-.6v-2c-3 .7-3.6-1.3-3.6-1.3-.5-1.3-1.3-1.6-1.3-1.6-1-.7.1-.7.1-.7 1.1.1 1.7 1.1 1.7 1.1 1 1.7 2.5 1.2 3.2.9.1-.7.4-1.2.7-1.4-2.4-.3-4.9-1.2-4.9-5.3 0-1.2.4-2.2 1.1-2.9-.1-.3-.5-1.4.1-2.9 0 0 .9-.3 3 1.1 1.7-.5 3.6-.5 5.4 0 2-1.4 2.9-1.1 2.9-1.1.6 1.5.2 2.6.1 2.9.7.7 1.1 1.7 1.1 2.9 0 4.1-2.5 5-4.9 5.3.4.3.7 1 .7 2v3c0 .3.2.7.8.6a10.7 10.7 0 0 0-3.5-20.9Z"/></svg></span><strong>GitHub</strong><code>/ghproxy/</code><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+<button class="rule-card" data-prefix="/dockerproxy/" data-cat="容器镜像" data-rule="{&quot;type&quot;:&quot;path&quot;,&quot;target&quot;:&quot;https://registry-1.docker.io&quot;}"
+    data-path="/dockerproxy/v2/" data-example="v2/" title="Docker Hub 镜像代理" aria-pressed="false">
+    <small>02</small><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><path d="M1 12h17c1-.1 2-.6 2-1-1.2-.9-1.2-2.2-1-3.2 1.6.6 2.2 1.4 2.4 2.4 1.1-.3 1.8 0 2.5.4-.4 1.2-1.4 1.9-3.5 2.1C18.2 19 13 20.5 9 20 4 20 1 17 1 12Z"/><rect x="2" y="9" width="2.7" height="2.6"/><rect x="5.3" y="9" width="2.7" height="2.6"/><rect x="8.6" y="9" width="2.7" height="2.6"/><rect x="11.9" y="9" width="2.7" height="2.6"/><rect x="15.2" y="9" width="2.7" height="2.6"/><rect x="5.3" y="5.8" width="2.7" height="2.6"/><rect x="8.6" y="5.8" width="2.7" height="2.6"/><rect x="11.9" y="5.8" width="2.7" height="2.6"/><rect x="8.6" y="2.6" width="2.7" height="2.6"/></g></svg></span><strong>Docker Hub</strong><code>/dockerproxy/</code><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+<button class="rule-card" data-prefix="/npm/" data-cat="包管理" data-rule="{&quot;type&quot;:&quot;path&quot;,&quot;target&quot;:&quot;https://registry.npmjs.org&quot;}"
+    data-path="/npm/vue" data-example="vue" title="NPM 包注册表代理" aria-pressed="false">
+    <small>03</small><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M2 2h20v20H2Z"/><path fill="white" d="M6 6h12v12h-4V9h-4v9H6Z"/></svg></span><strong>npm</strong><code>/npm/</code><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+<button class="rule-card" data-prefix="/pypi/" data-cat="包管理" data-rule="{&quot;type&quot;:&quot;path&quot;,&quot;target&quot;:&quot;https://pypi.org&quot;}"
+    data-path="/pypi/simple/pip/" data-example="simple/pip/" title="PyPI Python 包代理" aria-pressed="false">
+    <small>04</small><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1q-6 0-6 3v3h6v1H4q-3 0-3 5t3 5h1v-3q0-4 4-4h6q3 0 3-3V4q0-3-6-3" fill="#397fba"/><path d="M12 23q6 0 6-3v-3h-6v-1h8q3 0 3-5t-3-5h-1v3q0 4-4 4H9q-3 0-3 3v4q0 3 6 3" fill="#f7bd38"/><circle fill="white" cx="9" cy="4" r="1"/><circle fill="white" cx="15" cy="20" r="1"/></svg></span><strong>PyPI</strong><code>/pypi/</code><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+<button class="rule-card" data-prefix="/jsdelivr/" data-cat="CDN" data-rule="{&quot;type&quot;:&quot;path&quot;,&quot;target&quot;:&quot;https://cdn.jsdelivr.net&quot;}"
+    data-path="/jsdelivr/npm/vue@3/dist/vue.global.js" data-example="npm/vue@3/dist/vue.global.js" title="jsDelivr CDN 代理" aria-pressed="false">
+    <small>05</small><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#ef5e40" d="M2 5 12 1l10 4v8q-2 7-10 10Q4 20 2 13Z"/><path fill="none" stroke="white" stroke-width="2" d="m6 8 6 3 6-3m-6 3v8"/></svg></span><strong>jsDelivr</strong><code>/jsdelivr/</code><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+<button class="rule-card" data-prefix="/gitlab/" data-cat="代码托管" data-rule="{&quot;type&quot;:&quot;url&quot;,&quot;allowedDomains&quot;:[&quot;gitlab.com&quot;,&quot;gitlab.io&quot;]}"
+    data-path="/gitlab/gitlab.com/username/project/-/archive/main/project-main.zip" data-example="https://gitlab.com/username/project/-/archive/main/project-main.zip" title="GitLab 资源代理" aria-pressed="false">
+    <small>06</small><span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#ed512e" d="M1 13 5 2l3 7h8l3-7 4 11-11 9Z"/><path fill="#ff9d22" d="m1 13 7-4 4 13 4-13 7 4-11 9Z"/></svg></span><strong>GitLab</strong><code>/gitlab/</code><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+<button class="rule-card" data-prefix="/unpkg/" data-cat="CDN" data-rule="{&quot;type&quot;:&quot;path&quot;,&quot;target&quot;:&quot;https://unpkg.com&quot;}"
+    data-path="/unpkg/vue@3/dist/vue.global.js" data-example="vue@3/dist/vue.global.js" title="Unpkg CDN 代理" aria-pressed="false">
+    <small>07</small><span class="mark fallback" aria-hidden="true">UN</span><strong>UNPKG</strong><code>/unpkg/</code><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+<button class="rule-card" data-prefix="/maven/" data-cat="包管理" data-rule="{&quot;type&quot;:&quot;path&quot;,&quot;target&quot;:&quot;https://repo1.maven.org/maven2&quot;}"
+    data-path="/maven/org/springframework/spring-core/" data-example="org/springframework/spring-core/" title="Maven Central 仓库代理" aria-pressed="false">
+    <small>08</small><span class="mark fallback" aria-hidden="true">MA</span><strong>Maven</strong><code>/maven/</code><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+<button class="rule-card" data-prefix="/ghcr/" data-cat="容器镜像" data-rule="{&quot;type&quot;:&quot;path&quot;,&quot;target&quot;:&quot;https://ghcr.io&quot;}"
+    data-path="/ghcr/v2/" data-example="v2/" title="GitHub Container Registry 代理" aria-pressed="false">
+    <small>09</small><span class="mark fallback" aria-hidden="true">GH</span><strong>GHCR</strong><code>/ghcr/</code><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+<button class="rule-card" data-prefix="/gcr/" data-cat="容器镜像" data-rule="{&quot;type&quot;:&quot;path&quot;,&quot;target&quot;:&quot;https://gcr.io&quot;}"
+    data-path="/gcr/v2/" data-example="v2/" title="Google Container Registry 代理" aria-pressed="false">
+    <small>10</small><span class="mark fallback" aria-hidden="true">GC</span><strong>GCR</strong><code>/gcr/</code><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+<button class="rule-card" data-prefix="/quay/" data-cat="容器镜像" data-rule="{&quot;type&quot;:&quot;path&quot;,&quot;target&quot;:&quot;https://quay.io&quot;}"
+    data-path="/quay/v2/" data-example="v2/" title="Quay.io 容器镜像代理" aria-pressed="false">
+    <small>11</small><span class="mark fallback" aria-hidden="true">QU</span><strong>Quay.io</strong><code>/quay/</code><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+<button class="rule-card" data-prefix="/imgur/" data-cat="图床" data-rule="{&quot;type&quot;:&quot;path&quot;,&quot;target&quot;:&quot;https://i.imgur.com&quot;}"
+    data-path="/imgur/abc123.jpg" data-example="abc123.jpg" title="Imgur 图片代理" aria-pressed="false">
+    <small>12</small><span class="mark fallback" aria-hidden="true">IM</span><strong>Imgur</strong><code>/imgur/</code><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+<button class="rule-card" data-prefix="/catbox/" data-cat="图床" data-rule="{&quot;type&quot;:&quot;path&quot;,&quot;target&quot;:&quot;https://files.catbox.moe&quot;}"
+    data-path="/catbox/yqh1it.png" data-example="yqh1it.png" title="Catbox.moe 文件代理" aria-pressed="false">
+    <small>13</small><span class="mark fallback" aria-hidden="true">CA</span><strong>Catbox</strong><code>/catbox/</code><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+<button class="rule-card" data-prefix="/ai/" data-cat="其他" data-rule="{&quot;type&quot;:&quot;path&quot;,&quot;target&quot;:&quot;https://ai.zyyun.xyz&quot;}"
+    data-path="/ai/v1/chat/completions" data-example="v1/chat/completions" title="AI API 聚合代理" aria-pressed="false">
+    <small>14</small><span class="mark fallback" aria-hidden="true">AI</span><strong>AI API</strong><code>/ai/</code><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+<button class="rule-card" data-prefix="/ssh/" data-cat="其他" data-rule="{&quot;type&quot;:&quot;host&quot;,&quot;target&quot;:&quot;subsequent-ardelle-bbttca23-472bd3ef.koyeb.app&quot;}"
+    data-path="/ssh/" data-example="/" title="Koyeb WebSSH 透明代理 (Host 模式)" aria-pressed="false">
+    <small>15</small><span class="mark fallback" aria-hidden="true">WE</span><strong>WebSSH</strong><code>/ssh/</code><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+<button class="rule-card" data-prefix="/" data-cat="代码托管" data-rule="{&quot;type&quot;:&quot;url&quot;,&quot;allowedDomains&quot;:[&quot;github.com&quot;,&quot;raw.githubusercontent.com&quot;,&quot;user-images.githubusercontent.com&quot;,&quot;avatars.githubusercontent.com&quot;,&quot;objects.githubusercontent.com&quot;,&quot;gist.github.com&quot;,&quot;github.githubassets.com&quot;,&quot;camo.githubusercontent.com&quot;,&quot;gist.githubusercontent.com&quot;,&quot;gitlab.com&quot;,&quot;gitlab.io&quot;,&quot;bitbucket.org&quot;,&quot;gitee.com&quot;,&quot;coding.net&quot;,&quot;cdn.jsdelivr.net&quot;,&quot;unpkg.com&quot;,&quot;cdnjs.cloudflare.com&quot;,&quot;i.imgur.com&quot;,&quot;imgur.com&quot;,&quot;files.catbox.moe&quot;,&quot;i.postimg.cc&quot;,&quot;raw.githubusercontent.com&quot;]}"
+    data-path="/raw.githubusercontent.com/ACL4SSR/ACL4SSR/refs/heads/master/Clash/config/ACL4SSR_Online.ini" data-example="https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/refs/heads/master/Clash/config/ACL4SSR_Online.ini" title="通用 URL 代理（根路径）" aria-pressed="false">
+    <small>16</small><span class="mark fallback" aria-hidden="true">通用</span><strong>通用 URL</strong><code>/</code><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button></div>
+  <p id="empty" hidden>没有匹配的服务。<button id="reset">清空筛选</button></p>
+</section>
+<section class="detail" aria-label="地址生成器"><div class="eyebrow">LINK BUILDER &nbsp; / &nbsp; 地址生成</div>
+  <h2 id="selected"></h2><p id="desc"></p>
+  <label class="mobile">选择服务<select id="svc"><option value="/ghproxy/">GitHub · /ghproxy/</option><option value="/dockerproxy/">Docker Hub · /dockerproxy/</option><option value="/npm/">npm · /npm/</option><option value="/pypi/">PyPI · /pypi/</option><option value="/jsdelivr/">jsDelivr · /jsdelivr/</option><option value="/gitlab/">GitLab · /gitlab/</option><option value="/unpkg/">UNPKG · /unpkg/</option><option value="/maven/">Maven · /maven/</option><option value="/ghcr/">GHCR · /ghcr/</option><option value="/gcr/">GCR · /gcr/</option><option value="/quay/">Quay.io · /quay/</option><option value="/imgur/">Imgur · /imgur/</option><option value="/catbox/">Catbox · /catbox/</option><option value="/ai/">AI API · /ai/</option><option value="/ssh/">WebSSH · /ssh/</option><option value="/">通用 URL · /</option></select></label>
+  <form id="form" autocomplete="off"><label class="target"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 15l6-6M7 11l-2 2a4.3 4.3 0 0 0 6 6l2-2m-2-10 2-2a4.3 4.3 0 0 1 6 6l-2 2"/></svg><input id="target" aria-label="源地址或路径" spellcheck="false"></label>
+    <button class="primary" type="submit">生成地址 <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+    <div class="hint"><button type="button" id="example">填入示例</button><span id="hint"></span></div>
+    <p id="err" role="alert"></p><div id="result" hidden><code id="url" aria-live="polite"></code><button type="button" id="copy">复制</button></div>
+  </form>
+  <div class="how">选择服务，编辑源地址，再生成并复制链接。</div>
+</section></div>
+<noscript>启用 JavaScript 后可搜索服务并生成地址。<p>GitHub: <code>/ghproxy/github.com/louislam/uptime-kuma/archive/refs/tags/2.0.2.zip</code></p><p>Docker Hub: <code>/dockerproxy/v2/</code></p><p>npm: <code>/npm/vue</code></p><p>PyPI: <code>/pypi/simple/pip/</code></p><p>jsDelivr: <code>/jsdelivr/npm/vue@3/dist/vue.global.js</code></p><p>GitLab: <code>/gitlab/gitlab.com/username/project/-/archive/main/project-main.zip</code></p><p>UNPKG: <code>/unpkg/vue@3/dist/vue.global.js</code></p><p>Maven: <code>/maven/org/springframework/spring-core/</code></p><p>GHCR: <code>/ghcr/v2/</code></p><p>GCR: <code>/gcr/v2/</code></p><p>Quay.io: <code>/quay/v2/</code></p><p>Imgur: <code>/imgur/abc123.jpg</code></p><p>Catbox: <code>/catbox/yqh1it.png</code></p><p>AI API: <code>/ai/v1/chat/completions</code></p><p>WebSSH: <code>/ssh/</code></p><p>通用 URL: <code>/raw.githubusercontent.com/ACL4SSR/ACL4SSR/refs/heads/master/Clash/config/ACL4SSR_Online.ini</code></p></noscript>
+</main>
+<dialog><button id="close" aria-label="关闭">×</button><h2>使用指南</h2>
+<p>按 / 搜索服务，选择后会填入示例。在输入框中换成自己的资源，点击「生成地址」后复制。</p>
+<p>GitHub、GitLab 和通用 URL 仅接受允许的域名。npm、PyPI 等可以直接输入路径。WebSSH 仅映射网页，不提供原生 SSH。</p>
+<p>链接在本地生成。使用链接时请求会转发给第三方，请不要在地址里填写密码或令牌。</p></dialog>
+<footer><span>NetGit v1.5.0 · Netlify</span><span>代理规则 <span id="count">16</span></span><a href="/health">服务统计 ↗</a></footer>
+</body></html>
