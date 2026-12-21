@@ -34,7 +34,7 @@ async function dispatch(request, route, options, settings, log, fail) {
     case 'proxy':
       return forward(request, route.targetUrl, {
         cache: route.cacheable && settings.cacheSeconds ? options.cache : null,
-        ctx: options.ctx, settings, log, node: options.node
+        ctx: options.ctx, settings, log, node: options.node, redirect: route.redirect
       });
     default:
       return fail(route.status);

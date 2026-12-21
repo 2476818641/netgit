@@ -12,7 +12,8 @@ const labels = {
   '/unpkg/': ['UNPKG', 'CDN'], '/maven/': ['Maven', '包管理'],
   '/ghcr/': ['GHCR', '容器镜像'], '/gcr/': ['GCR', '容器镜像'],
   '/quay/': ['Quay.io', '容器镜像'], '/imgur/': ['Imgur', '图床'],
-  '/catbox/': ['Catbox', '图床'], '/ai/': ['AI API', '其他'],
+  '/catbox/': ['Catbox', '图床'], '/ai/': ['AI · Zyyun', 'AI API'],
+  '/ai2/': ['AI · Zhongygod', 'AI API'],
   '/ssh/': ['WebSSH', '其他'], '/': ['通用 URL', '代码托管']
 };
 const number = n => String(n).padStart(2, '0');

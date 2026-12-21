@@ -15,7 +15,15 @@ var proxyRules = {
   "/ai/": {
     type: "path",
     target: "https://ai.zyyun.xyz",
-    description: "AI API 聚合代理",
+    redirect: "error",
+    description: "AI API 聚合代理 · ai.zyyun.xyz",
+    examplePath: "v1/chat/completions"
+  },
+  "/ai2/": {
+    type: "path",
+    target: "https://ai.zhongygod.com",
+    redirect: "error",
+    description: "AI API · ai.zhongygod.com",
     examplePath: "v1/chat/completions"
   },
   "/ghproxy/": {
@@ -190,13 +198,13 @@ function resolveRoute(url) {
       const base = rule.type === "host" && !/^https?:\/\//i.test(rule.target) ? `https://${rule.target}` : rule.target;
       targetUrl = `${base}/${rest}${url.search}`;
     }
-    return { type: "proxy", prefix, targetUrl, cacheable: rule.cache === true };
+    return { type: "proxy", prefix, targetUrl, cacheable: rule.cache === true, redirect: rule.redirect ?? "follow" };
   }
   return { type: "error", prefix: "unknown", status: 404 };
 }
 
 // ../shared/runtime.js
-var VERSION = "1.5.1";
+var VERSION = "1.5.2";
 function integer(value, fallback, min, max) {
   if (!/^\d+$/.test(String(value))) return fallback;
   const n = Number(value);
@@ -249,6 +257,8 @@ var healthCheckTargets = [
   source("Catbox", "/catbox/", "file"),
   { name: "Postimages", url: "https://i.postimg.cc/", type: "file" },
   source("AI API 聚合", "/ai/", "api"),
+  // HEAD is not supported here. Verify the anonymous API challenge, not the CDN homepage.
+  { ...source("AI · Zhongygod", "/ai2/", "api", "/v1/models"), method: "GET", expectedStatuses: [401], expectJson: true },
   source("WebSSH", "/ssh/", "web")
 ];
 function githubCooldown(response) {
@@ -268,13 +278,15 @@ async function checkTargetLatency(target, timeoutMs = 5e3) {
   try {
     const response = await fetch(target.url, {
       method: target.method ?? "HEAD",
+      redirect: target.expectJson ? "manual" : "follow",
       headers: { "User-Agent": `NetGit-Health/${VERSION}` },
       signal: controller.signal
     });
     const latency = Date.now() - startTime;
     if (target.method === "GET") await response.body?.cancel().catch(() => {
     });
-    const available = response.ok || target.expectedStatuses?.includes(response.status) === true;
+    const expected = response.ok || target.expectedStatuses?.includes(response.status) === true;
+    const available = expected && (!target.expectJson || /^application\/json(?:\s*;|$)/i.test(response.headers.get("content-type") ?? ""));
     return {
       name: target.name,
       type: target.type,
@@ -604,7 +616,7 @@ function requestHeaders(request, node) {
   if (node) headers.set("accept-encoding", "identity");
   return headers;
 }
-async function forward(request, targetUrl, { cache, ctx, settings, log, node }) {
+async function forward(request, targetUrl, { cache, ctx, settings, log, node, redirect = "follow" }) {
   const key = cache && cacheKey(request, settings.cacheSeconds);
   if (key) {
     try {
@@ -615,7 +627,12 @@ async function forward(request, targetUrl, { cache, ctx, settings, log, node }) 
     }
   }
   const controller = new AbortController();
-  const init = { method: request.method, headers: requestHeaders(request, node), redirect: "follow", signal: controller.signal };
+  const init = {
+    method: request.method,
+    headers: requestHeaders(request, node),
+    redirect: redirect === "error" ? "manual" : "follow",
+    signal: controller.signal
+  };
   if (request.body && request.method !== "GET" && request.method !== "HEAD") {
     init.body = request.body;
     init.duplex = "half";
@@ -624,6 +641,10 @@ async function forward(request, targetUrl, { cache, ctx, settings, log, node }) 
   let upstream;
   try {
     upstream = await fetch(new Request(targetUrl, init));
+    if (redirect === "error" && [301, 302, 303, 307, 308].includes(upstream.status)) {
+      await upstream.body?.cancel();
+      throw new UpstreamError(false);
+    }
   } catch {
     throw new UpstreamError(controller.signal.aborted);
   } finally {
@@ -673,7 +694,7 @@ var headings = { healthy: "正常运行", degraded: "部分服务降级", unheal
 var hasResponse = (t) => Number.isFinite(t.latency) && !t.error;
 var time = (t) => hasResponse(t) ? `${t.latency} ms` : t.error === "timeout" ? "超时" : "连接失败";
 var percent = (value) => value == null ? "—" : `${escapeHtml(value)}%`;
-var displayName = (t) => t.name === "GitHub" ? "GitHub API" : escapeHtml(t.name);
+var displayName = (t) => t.name === "GitHub" ? "GitHub API" : t.name === "AI API 聚合" ? "AI · Zyyun" : escapeHtml(t.name);
 var dateTime = (value) => `<time datetime="${escapeHtml(value)}">${escapeHtml(value.slice(0, 19).replace("T", " "))} UTC</time>`;
 function metric(type, label, value, unit, note) {
   return `<article class="metric"><h3>${icon(type)}${label}</h3>
@@ -764,7 +785,7 @@ function renderHealth({ status, checks, stats30d, version, timestamp }) {
       <tbody>${targets.map((t) => row(t, stats30d?.targets[t.name])).join("\n")}</tbody></table></div>
       <p hidden id="no-match">没有符合筛选条件的节点。</p>
     </article>
-  </div><p>延迟测量服务端收到响应头所需的时间，不代表下载速度。四个容器仓库 /v2/ 的 401 认证响应视为正常。</p>
+  </div><p>延迟测量服务端收到响应头所需的时间，不代表下载速度。四个容器仓库 /v2/ 的 401 和 Zhongygod /v1/models 的 401 JSON 均为预期认证响应，只表示接口可达。</p>
 </main></body></html>`;
 }
 
@@ -804,7 +825,8 @@ async function dispatch(request, route, options, settings, log, fail) {
         ctx: options.ctx,
         settings,
         log,
-        node: options.node
+        node: options.node,
+        redirect: route.redirect
       });
     default:
       return fail(route.status);

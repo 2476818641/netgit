@@ -25,7 +25,7 @@ const bundle = Buffer.from(read('pages/build/_worker.js')).toString('base64');
 const { default: worker } = await import(`data:text/javascript;base64,${bundle}`);
 const original = globalThis.fetch;
 try {
-  globalThis.fetch = async request => new Response(request instanceof Request ? request.url : null);
+  globalThis.fetch = async request => request instanceof Request ? new Response(request.url) : Response.json({});
   const run = path => worker.fetch(new Request(`https://test.invalid${path}`), {
     ASSETS: { fetch: request => new Response(read('pages/build' + new URL(request.url).pathname)) }
   });

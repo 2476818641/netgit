@@ -71,7 +71,8 @@ function choose(card) {
   select.value = card.dataset.prefix;
   $('#selected').dataset.prefix = card.dataset.prefix;
   $('#selected').replaceChildren(card.querySelector('.mark').cloneNode(true), card.querySelector('strong').textContent);
-  $('#desc').textContent = `${card.title}  ·  ${card.dataset.prefix}`;
+  const ai = card.dataset.cat === 'AI API';
+  $('#desc').textContent = ai ? `客户端 Base URL：${location.origin}${card.dataset.prefix}v1` : `${card.title}  ·  ${card.dataset.prefix}`;
   const isUrl = rule.type === 'url';
   target.placeholder = isUrl ? '粘贴资源链接' : '输入源地址或路径';
   $('#hint').textContent = isUrl ? '仅支持白名单内的域名' : `源站：${rule.target}`;

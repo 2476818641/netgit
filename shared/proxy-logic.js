@@ -33,7 +33,7 @@ export function resolveRoute(url) {
       const base = rule.type === 'host' && !/^https?:\/\//i.test(rule.target) ? `https://${rule.target}` : rule.target;
       targetUrl = `${base}/${rest}${url.search}`;
     }
-    return { type: 'proxy', prefix, targetUrl, cacheable: rule.cache === true };
+    return { type: 'proxy', prefix, targetUrl, cacheable: rule.cache === true, redirect: rule.redirect ?? 'follow' };
   }
   return { type: 'error', prefix: 'unknown', status: 404 };
 }

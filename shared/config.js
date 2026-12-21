@@ -46,7 +46,15 @@ export const proxyRules = {
   '/ai/': {
     type: 'path',
     target: 'https://ai.zyyun.xyz',
-    description: 'AI API 聚合代理',
+    redirect: 'error',
+    description: 'AI API 聚合代理 · ai.zyyun.xyz',
+    examplePath: 'v1/chat/completions'
+  },
+  '/ai2/': {
+    type: 'path',
+    target: 'https://ai.zhongygod.com',
+    redirect: 'error',
+    description: 'AI API · ai.zhongygod.com',
     examplePath: 'v1/chat/completions'
   },
   '/ghproxy/': {

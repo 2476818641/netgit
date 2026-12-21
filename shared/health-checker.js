@@ -32,6 +32,8 @@ export const healthCheckTargets = [
   source('Catbox', '/catbox/', 'file'),
   { name: 'Postimages', url: 'https://i.postimg.cc/', type: 'file' },
   source('AI API 聚合', '/ai/', 'api'),
+  // HEAD is not supported here. Verify the anonymous API challenge, not the CDN homepage.
+  { ...source('AI · Zhongygod', '/ai2/', 'api', '/v1/models'), method: 'GET', expectedStatuses: [401], expectJson: true },
   source('WebSSH', '/ssh/', 'web')
 ];
 
@@ -55,13 +57,15 @@ export async function checkTargetLatency(target, timeoutMs = 5000) {
   try {
     const response = await fetch(target.url, {
       method: target.method ?? 'HEAD',
+      redirect: target.expectJson ? 'manual' : 'follow',
       headers: { 'User-Agent': `NetGit-Health/${VERSION}` },
       signal: controller.signal
     });
 
     const latency = Date.now() - startTime;
     if (target.method === 'GET') await response.body?.cancel().catch(() => {});
-    const available = response.ok || target.expectedStatuses?.includes(response.status) === true;
+    const expected = response.ok || target.expectedStatuses?.includes(response.status) === true;
+    const available = expected && (!target.expectJson || /^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? ''));
 
     return {
       name: target.name,

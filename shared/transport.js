@@ -62,7 +62,7 @@ function requestHeaders(request, node) {
   return headers;
 }
 
-export async function forward(request, targetUrl, { cache, ctx, settings, log, node }) {
+export async function forward(request, targetUrl, { cache, ctx, settings, log, node, redirect = 'follow' }) {
   const key = cache && cacheKey(request, settings.cacheSeconds);
   if (key) {
     try {
@@ -74,7 +74,9 @@ export async function forward(request, targetUrl, { cache, ctx, settings, log, n
   }
 
   const controller = new AbortController();
-  const init = { method: request.method, headers: requestHeaders(request, node), redirect: 'follow', signal: controller.signal };
+  // AI routes reject redirects rather than resending an API key or request body elsewhere.
+  const init = { method: request.method, headers: requestHeaders(request, node),
+    redirect: redirect === 'error' ? 'manual' : 'follow', signal: controller.signal };
   if (request.body && request.method !== 'GET' && request.method !== 'HEAD') {
     init.body = request.body;
     init.duplex = 'half'; // Required by Node fetch for a ReadableStream body.
@@ -84,6 +86,10 @@ export async function forward(request, targetUrl, { cache, ctx, settings, log, n
   let upstream;
   try {
     upstream = await fetch(new Request(targetUrl, init));
+    if (redirect === 'error' && [301, 302, 303, 307, 308].includes(upstream.status)) {
+      await upstream.body?.cancel();
+      throw new UpstreamError(false);
+    }
   } catch {
     throw new UpstreamError(controller.signal.aborted);
   } finally {

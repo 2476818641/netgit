@@ -57,6 +57,35 @@ test('preserves encoded paths, duplicate query keys, and upstream status without
   }
 });
 
+test('AI routes keep POST bodies and streamed replies on the selected upstream without caching or fallback', async t => {
+  const body = JSON.stringify({ stream: true, messages: [] });
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async r => {
+    calls.push([r.url, r.method, r.redirect, await r.text()]);
+    return new Response('data: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
+  });
+  for (const run of platforms) {
+    for (const [prefix, upstream] of [['ai', 'ai.zyyun.xyz'], ['ai2', 'ai.zhongygod.com']]) {
+      const response = await run(`/${prefix}/v1/chat/completions?stream=true`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body
+      });
+      assert.deepEqual(calls.splice(0), [[`https://${upstream}/v1/chat/completions?stream=true`, 'POST', 'manual', body]]);
+      assert.equal(response.headers.get('x-cache-status'), 'BYPASS');
+      assert.match(response.headers.get('cache-control'), /no-store/);
+      assert.match(response.headers.get('content-type'), /text\/event-stream/);
+      assert.equal(await response.text(), 'data: [DONE]\n\n');
+    }
+  }
+});
+
+test('AI redirects are neither followed nor passed through to clients', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.redirect('https://elsewhere.invalid/', 307));
+  const reply = await worker.fetch(req('/ai2/v1/models'), { NETGIT_LOG_LEVEL: 'off' });
+  assert.equal(reply.status, 502);
+  assert.equal(reply.headers.has('location'), false);
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
 test('health HTML, JSON and HEAD are shared; POST does not run probes', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(null));
   for (const run of platforms) {

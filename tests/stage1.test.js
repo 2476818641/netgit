@@ -134,7 +134,7 @@ test('Worker routes static assets separately without breaking root URL proxies',
   assert.equal((await worker.fetch(req('/ghproxy/invalid.example/a'), env)).status, 403);
 });
 
-test('All 503 => unhealthy and 0% availability, only container registries expect 401', async t => {
+test('All 503 => unhealthy and 0% availability, only container registries expect a non-JSON 401', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2025, 0, 1, 10) });
   let status = 503;
   const kv = memoryKV();
@@ -159,7 +159,7 @@ test('All 503 => unhealthy and 0% availability, only container registries expect
 
 test('HTML and JSON health endpoints work without KV and never touch proxy cache', async t => {
   let calls = 0;
-  mockGlobal(t, 'fetch', async () => { calls++; return new Response(null); });
+  mockGlobal(t, 'fetch', async () => { calls++; return Response.json({}); });
   const cache = { match: () => assert.fail(), put: () => assert.fail() };
   const json = await proxyWithCache(req('/health/json'), cache);
   assert.equal((await json.json()).stats30d, null);
@@ -175,7 +175,7 @@ test('Vercel homepage reflects published rewrites, including POST /ai/', () => {
   const pattern = new RegExp(`^${rewrites[0].source.replace(':path', '')}$`);
   const html = generateStaticHomePage('Vercel', url(''));
   for (const [, path] of html.matchAll(/data-path="([^"]+)"/g)) assert.match(path, pattern);
-  for (const path of ['/health', '/health/json', '/npm/vue', '/ai/v1']) assert.match(path, pattern);
+  for (const path of ['/health', '/health/json', '/npm/vue', '/ai/v1', '/ai2/v1']) assert.match(path, pattern);
   for (const path of ['/', '/index.html', '/assets/home.js', '/api/proxy/ai/v1']) assert.doesNotMatch(path, pattern);
   assert.match(html, /href="\/health"/);
 });
