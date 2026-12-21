@@ -65,49 +65,33 @@ test('AI routes keep POST bodies and streamed replies on the selected upstream w
     return new Response('data: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } });
   });
   for (const run of platforms) {
-    for (const [prefix, upstream] of [['ai', 'ai.zyyun.xyz'], ['ai2', 'ai.zhongygod.com']]) {
-      const response = await run(`/${prefix}/v1/chat/completions?stream=true`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body
-      });
-      assert.deepEqual(calls.splice(0), [[`https://${upstream}/v1/chat/completions?stream=true`, 'POST', 'manual', body]]);
-      assert.equal(response.headers.get('x-cache-status'), 'BYPASS');
-      assert.match(response.headers.get('cache-control'), /no-store/);
-      assert.match(response.headers.get('content-type'), /text\/event-stream/);
-      assert.equal(await response.text(), 'data: [DONE]\n\n');
-    }
+    const response = await run('/ai/v1/chat/completions?stream=true', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body
+    });
+    assert.deepEqual(calls.splice(0), [['https://ai.zyyun.xyz/v1/chat/completions?stream=true', 'POST', 'manual', body]]);
+    assert.equal(response.headers.get('x-cache-status'), 'BYPASS');
+    assert.match(response.headers.get('cache-control'), /no-store/);
+    assert.match(response.headers.get('content-type'), /text\/event-stream/);
+    assert.equal(await response.text(), 'data: [DONE]\n\n');
   }
 });
 
-test('Zhongygod HTML denials stay 403, never reach API clients as HTML, and never trigger fallback', async t => {
-  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('blocked-page', {
-    status: 403, headers: { 'content-type': 'text/html; charset=UTF-8', 'set-cookie': 'unexpected=value' }
-  }));
-  const headers = { accept: 'text/html' };
+test('retired AI endpoint returns 404 without forwarding any requests', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', () => assert.fail());
+  assert.ok(!proxyRules['/ai2/']);
+  assert.doesNotMatch(generateStaticHomePage('Pages', 'https://test.invalid'), /\/ai2\//);
   for (const run of platforms) {
-    const res = await run('/ai2/v1/models', { headers });
-    assert.equal(res.status, 403);
-    assert.equal(res.headers.get('cache-control'), 'no-store');
-    assert.equal(res.headers.get('set-cookie'), null);
-    const { error } = await res.json();
-    assert.equal(error.code, 'upstream_access_restricted');
-    assert.equal(error.requestId, res.headers.get('x-request-id'));
-    const page = await run('/ai2/', { headers });
-    assert.equal(page.status, 403);
-    assert.match(await page.text(), /上游站点限制了访问/);
+    for (const path of ['/ai2', '/ai2/', '/ai2/v1/models']) assert.equal((await run(path)).status, 404);
+    const response = await run('/ai2/v1/chat/completions', { method: 'POST', body: '{}' });
+    assert.equal(response.status, 404);
+    assert.equal((await response.json()).error.code, 'not_found');
   }
-  assert.equal(fetch.mock.callCount(), platforms.length * 2);
-});
-
-test('Zhongygod API errors in JSON pass through unchanged', async t => {
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ reason: 'model_unavailable' }, { status: 403 }));
-  const response = await worker.fetch(req('/ai2/v1/models'), {});
-  assert.equal(response.status, 403);
-  assert.deepEqual(await response.json(), { reason: 'model_unavailable' });
+  assert.equal(fetch.mock.callCount(), 0);
 });
 
 test('AI redirects are neither followed nor passed through to clients', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.redirect('https://elsewhere.invalid/', 307));
-  const reply = await worker.fetch(req('/ai2/v1/models'), { NETGIT_LOG_LEVEL: 'off' });
+  const reply = await worker.fetch(req('/ai/v1/models'), { NETGIT_LOG_LEVEL: 'off' });
   assert.equal(reply.status, 502);
   assert.equal(reply.headers.has('location'), false);
   assert.equal(fetch.mock.callCount(), 1);

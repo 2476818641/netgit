@@ -50,13 +50,6 @@ export const proxyRules = {
     description: 'AI API 聚合代理 · ai.zyyun.xyz',
     examplePath: 'v1/chat/completions'
   },
-  '/ai2/': {
-    type: 'path',
-    target: 'https://ai.zhongygod.com',
-    redirect: 'error',
-    description: 'AI API · ai.zhongygod.com',
-    examplePath: 'v1/chat/completions'
-  },
   '/ghproxy/': {
     type: 'url', cache: true,
     description: 'GitHub 资源代理',

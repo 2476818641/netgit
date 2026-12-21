@@ -31,6 +31,7 @@ try {
   });
   assert.equal(await (await run('/assets/home.js')).text(), read('web/assets/home.js'));
   assert.equal(await (await run('/npm/vue')).text(), 'https://registry.npmjs.org/vue');
+  assert.equal((await run('/ai2/v1/models')).status, 404);
   const dashboard = await (await run('/health')).text();
   assert.match(dashboard, /href="\/assets\/health.css"/);
   assert.match(dashboard, /src="\/assets\/health.js"/);

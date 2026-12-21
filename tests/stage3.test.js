@@ -54,8 +54,20 @@ test('missing KV and empty KV produce different empty states, not simulated hist
   assert.equal(kv.get.mock.calls.filter(c => c.arguments[0].startsWith('stats:daily:')).length, 30);
 });
 
+test('retired targets stay out of historical API results and availability totals', async () => {
+  const sample = { type: 'api', healthyCount: 1, degradedCount: 0, unhealthyCount: 0, totalLatency: 40, latencyCount: 1, timeoutCount: 0 };
+  const data = JSON.stringify({ checkCount: 1, targets: {
+    GitHub: { ...sample, name: 'GitHub' },
+    retired: { ...sample, name: 'retired', healthyCount: 0, unhealthyCount: 1, totalLatency: 200 }
+  } });
+  const stats = await get30DayStats({ get: () => data });
+  assert.deepEqual(Object.keys(stats.targets), ['GitHub']);
+  assert.equal(stats.summary.availability, '100.00');
+  assert.equal(stats.daily[0].avgLatency, 40);
+});
+
 test('monitor covers every configured upstream and separates GitHub sites', () => {
-  assert.equal(new Set(healthCheckTargets.map(t => t.name)).size, 23);
+  assert.equal(new Set(healthCheckTargets.map(t => t.name)).size, 22);
   const hosts = new Set(healthCheckTargets.map(t => new URL(t.url).hostname));
   for (const rule of Object.values(proxyRules)) {
     if (rule.type === 'health') continue;
@@ -72,7 +84,7 @@ test('concurrent checks share one fetch; GitHub observes Retry-After across cold
   const kv = { get: async key => records.get(key), put: async (key, value) => records.set(key, value) };
   let github = 0, other = 0;
   t.mock.method(globalThis, 'fetch', async (url, init) => {
-    assert.equal(init.method, ['https://ghcr.io/v2/', 'https://ai.zhongygod.com/v1/models'].includes(url) ? 'GET' : 'HEAD');
+    assert.equal(init.method, url === 'https://ghcr.io/v2/' ? 'GET' : 'HEAD');
     if (url === 'https://api.github.com') {
       github++;
       if (github === 1) return new Response(null, { status: 429, headers: { 'Retry-After': '3600' } });
@@ -103,34 +115,6 @@ test('concurrent checks share one fetch; GitHub observes Retry-After across cold
   assert.equal(github, 2);
   assert.equal(fresh.status, 'healthy');
   assert.equal(Date.parse(fresh.nextCheckAt) - Date.parse(fresh.checkedAt), 900_000);
-});
-
-test('Zhongygod checks API reachability without a key and rejects HTML challenge pages', async t => {
-  const { checkTargetLatency } = await import('../shared/health-checker.js');
-  const target = healthCheckTargets.find(t => t.url === 'https://ai.zhongygod.com/v1/models');
-  const replies = [Response.json({}, { status: 401 }), new Response('challenge'), Response.json({}, { status: 403 })];
-  const seen = [];
-  t.mock.method(globalThis, 'fetch', async (_, init) => {
-    seen.push([init.method, new Headers(init.headers).has('authorization')]);
-    return replies.shift();
-  });
-  for (const status of ['healthy', 'degraded', 'degraded']) assert.equal((await checkTargetLatency(target)).status, status);
-  assert.deepEqual(seen, Array(3).fill(['GET', false]));
-  assert.equal(generate('/ai2/', 'https://ai.zhongygod.com/v1'), `${origin}/ai2/v1`);
-  assert.throws(() => generate('/ai/', 'https://ai.zhongygod.com/v1'));
-});
-
-test('Zhongygod 403 HTML is a reachable but restricted endpoint, not a timeout or a healthy API', async t => {
-  const { checkTargetLatency } = await import('../shared/health-checker.js');
-  t.mock.method(globalThis, 'fetch', async () => new Response('denied', { status: 403, headers: { 'Content-Type': 'text/html' } }));
-  const target = await checkTargetLatency(healthCheckTargets.find(t => t.url === 'https://ai.zhongygod.com/v1/models'));
-  assert.equal(target.accessRestricted, true);
-  assert.equal(target.available, false);
-  assert.equal(target.status, 'degraded');
-  const html = renderHealth({ version: 'test', timestamp: new Date().toISOString(), status: 'degraded',
-    checks: { summary: { total: 1, healthy: 0, degraded: 1, unhealthy: 0 }, targets: [target] } });
-  assert.match(html, /访问受限/);
-  assert.doesNotMatch(html, /连接失败/);
 });
 
 test('GHCR probes its GET endpoint once and releases the response body', async t => {

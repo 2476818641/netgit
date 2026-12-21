@@ -6,6 +6,8 @@ const allowed = (host, rule) => rule.allowedDomains.some(domain => host === doma
 // Pure routing: no upstream requests, KV access or platform-specific rewrites.
 export function resolveRoute(url) {
   const path = url.pathname;
+  // Don't let the static site's SPA fallback answer retired API requests.
+  if (path === '/ai2' || path.startsWith('/ai2/')) return { type: 'error', prefix: 'retired', status: 404 };
   for (const [prefix, rule] of routes) {
     if (rule.type === 'health') {
       if (path === prefix || path === `${prefix}/`) return { type: 'health', prefix, format: rule.format };

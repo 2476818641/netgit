@@ -1,7 +1,7 @@
 import { resolveRoute } from './proxy-logic.js';
 import { checkAllTargets, get30DayStats } from './health-checker.js';
 import { forward } from './transport.js';
-import { errorResponse, isAccessPage, noStore, UpstreamError } from './errors.js';
+import { errorResponse, noStore, UpstreamError } from './errors.js';
 import { runtimeSettings, logger, VERSION } from './runtime.js';
 import { renderHealth } from '../web/health.js';
 
@@ -53,10 +53,6 @@ export async function serveRequest(request, options = {}) {
   try {
     route = resolveRoute(new URL(request.url));
     response = await dispatch(request, route, options, settings, log, fail);
-    if (route.prefix === '/ai2/' && isAccessPage(response)) {
-      await response.body?.cancel().catch(() => {});
-      response = errorResponse(request, 403, requestId, true);
-    }
   } catch (error) {
     response = fail(error instanceof UpstreamError ? error.status : 500);
   }

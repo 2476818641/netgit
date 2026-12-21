@@ -16,7 +16,7 @@ const headings = { healthy: '正常运行', degraded: '部分服务降级', unhe
 const hasResponse = t => Number.isFinite(t.latency) && !t.error;
 const time = t => hasResponse(t) ? `${t.latency} ms` : t.error === 'timeout' ? '超时' : '连接失败';
 const percent = value => value == null ? '—' : `${esc(value)}%`;
-const displayName = t => t.name === 'GitHub' ? 'GitHub API' : t.name === 'AI API 聚合' ? 'AI · Zyyun' : esc(t.name);
+const displayName = t => t.name === 'GitHub' ? 'GitHub API' : esc(t.name);
 const dateTime = value => `<time datetime="${esc(value)}">${esc(value.slice(0, 19).replace('T', ' '))} UTC</time>`;
 
 function metric(type, label, value, unit, note) {
@@ -65,7 +65,7 @@ function row(t, history) {
   const checked = t.checkedAt ? `<small>探测于 ${dateTime(t.checkedAt)}</small>` : '';
   const next = t.name === 'GitHub' && t.nextCheckAt ? `<small>最早复查 ${dateTime(t.nextCheckAt)}</small>` : '';
   return `<tr data-state="${t.status}" data-type="${esc(t.type)}"><th scope="row">${displayName(t)}<small>${esc(t.url)}</small>${checked}${next}</th>
-    <td>${esc(t.type.toUpperCase())}</td><td><span class="badge ${t.status}">${t.accessRestricted ? '访问受限' : t.rateLimited ? '降级 · 限流' : states[t.status]}</span></td>
+    <td>${esc(t.type.toUpperCase())}</td><td><span class="badge ${t.status}">${t.rateLimited ? '降级 · 限流' : states[t.status]}</span></td>
     <td>${time(t)}</td><td>${esc(t.statusCode ?? '—')}${t.available && t.statusCode === 401 ? ' (预期)' : ''}</td>
     <td>${hasSamples ? `${esc(history.avgLatency)} ms` : '—'}</td><td>${percent(history?.availability)}</td></tr>`;
 }
@@ -111,6 +111,6 @@ export function renderHealth({ status, checks, stats30d, version, timestamp }) {
       <tbody>${targets.map(t => row(t, stats30d?.targets[t.name])).join('\n')}</tbody></table></div>
       <p hidden id="no-match">没有符合筛选条件的节点。</p>
     </article>
-  </div><p>延迟测量服务端收到响应头所需的时间，不代表下载速度。四个容器仓库 /v2/ 的 401 和 Zhongygod /v1/models 的 401 JSON 均为预期认证响应，只表示接口可达。</p>
+  </div><p>延迟测量服务端收到响应头所需的时间，不代表下载速度。四个容器仓库 /v2/ 的 401 认证响应视为正常。</p>
 </main></body></html>`;
 }

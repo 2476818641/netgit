@@ -1,6 +1,5 @@
 import { VERSION } from './runtime.js';
 import { proxyRules } from './config.js';
-import { isAccessPage } from './errors.js';
 
 const github = { name: 'GitHub', url: 'https://api.github.com', type: 'api' };
 const source = (name, prefix, type, path = '/') => {
@@ -33,8 +32,6 @@ export const healthCheckTargets = [
   source('Catbox', '/catbox/', 'file'),
   { name: 'Postimages', url: 'https://i.postimg.cc/', type: 'file' },
   source('AI API 聚合', '/ai/', 'api'),
-  // HEAD is not supported here. Verify the anonymous API challenge, not the CDN homepage.
-  { ...source('AI · Zhongygod', '/ai2/', 'api', '/v1/models'), method: 'GET', expectedStatuses: [401], expectJson: true },
   source('WebSSH', '/ssh/', 'web')
 ];
 
@@ -58,15 +55,13 @@ export async function checkTargetLatency(target, timeoutMs = 5000) {
   try {
     const response = await fetch(target.url, {
       method: target.method ?? 'HEAD',
-      redirect: target.expectJson ? 'manual' : 'follow',
       headers: { 'User-Agent': `NetGit-Health/${VERSION}` },
       signal: controller.signal
     });
 
     const latency = Date.now() - startTime;
     if (target.method === 'GET') await response.body?.cancel().catch(() => {});
-    const expected = response.ok || target.expectedStatuses?.includes(response.status) === true;
-    const available = expected && (!target.expectJson || /^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? ''));
+    const available = response.ok || target.expectedStatuses?.includes(response.status) === true;
 
     return {
       name: target.name,
@@ -75,7 +70,6 @@ export async function checkTargetLatency(target, timeoutMs = 5000) {
       status: available ? 'healthy' : response.status >= 500 ? 'unhealthy' : 'degraded',
       latency,
       statusCode: response.status,
-      ...(target.expectJson && isAccessPage(response) ? { accessRestricted: true } : {}),
       ...(target === github && [403, 429].includes(response.status) ? githubCooldown(response) : {}),
       available
     };
@@ -265,6 +259,7 @@ export async function get30DayStats(KV, log) {
     // Workers KV supports a multi-key read. Leave headroom for HTTP probes and redirects.
     const batch = typeof KV.getWithMetadata === 'function' ? await KV.get(keys, 'text') : null;
     const dailyStats = batch instanceof Map ? keys.map(key => batch.get(key)) : await Promise.all(keys.map(key => KV.get(key)));
+    const activeNames = new Set(healthCheckTargets.map(target => target.name));
     let healthy = 0, attempts = 0;
     dailyStats.forEach((statsJson, index) => {
       const point = { date: dates[index], checks: 0, avgLatency: null, availability: null };
@@ -278,6 +273,7 @@ export async function get30DayStats(KV, log) {
       results.summary.daysWithData++;
       let dayHealthy = 0, dayAttempts = 0, latency = 0, samples = 0;
       Object.values(dayStats.targets).forEach(target => {
+        if (!activeNames.has(target.name)) return;
         dayHealthy += target.healthyCount;
         dayAttempts += target.healthyCount + target.degradedCount + target.unhealthyCount;
         latency += target.totalLatency;

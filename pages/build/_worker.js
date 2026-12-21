@@ -19,13 +19,6 @@ var proxyRules = {
     description: "AI API 聚合代理 · ai.zyyun.xyz",
     examplePath: "v1/chat/completions"
   },
-  "/ai2/": {
-    type: "path",
-    target: "https://ai.zhongygod.com",
-    redirect: "error",
-    description: "AI API · ai.zhongygod.com",
-    examplePath: "v1/chat/completions"
-  },
   "/ghproxy/": {
     type: "url",
     cache: true,
@@ -172,6 +165,7 @@ var routes = Object.entries(proxyRules).sort(([a], [b]) => b.length - a.length);
 var allowed = (host, rule) => rule.allowedDomains.some((domain) => host === domain || host.endsWith(`.${domain}`));
 function resolveRoute(url) {
   const path = url.pathname;
+  if (path === "/ai2" || path.startsWith("/ai2/")) return { type: "error", prefix: "retired", status: 404 };
   for (const [prefix, rule] of routes) {
     if (rule.type === "health") {
       if (path === prefix || path === `${prefix}/`) return { type: "health", prefix, format: rule.format };
@@ -204,7 +198,7 @@ function resolveRoute(url) {
 }
 
 // ../shared/runtime.js
-var VERSION = "1.5.3";
+var VERSION = "1.5.4";
 function integer(value, fallback, min, max) {
   if (!/^\d+$/.test(String(value))) return fallback;
   const n = Number(value);
@@ -225,49 +219,6 @@ function logger(platform, level, requestId) {
     console[failed ? "error" : "log"](JSON.stringify(record));
   };
 }
-
-// ../web/error.js
-function renderError(status, message, id) {
-  return `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${status} · NetGit</title><link rel="stylesheet" href="/assets/home.css"></head>
-<body><main class="container"><h1>${status} · ${message}</h1>
-<p>反馈问题时可提供下方请求编号，请勿发送密钥。</p>
-<p>请求编号：<code>${id}</code></p><p><a href="/">返回首页</a> · <a href="/health">查看服务状态</a></p>
-</main></body></html>`;
-}
-
-// ../shared/errors.js
-var noStore = { "Cache-Control": "no-store", "X-Cache-Status": "BYPASS" };
-var messages = {
-  400: ["invalid_request", "请求地址或格式无效"],
-  403: ["domain_not_allowed", "目标域名不在允许列表中"],
-  404: ["not_found", "未找到对应资源"],
-  405: ["method_not_allowed", "此地址不支持该请求方法"],
-  500: ["internal_error", "服务暂时无法处理请求"],
-  502: ["upstream_error", "无法连接上游服务"],
-  504: ["upstream_timeout", "等待上游响应超时"]
-};
-function isAccessPage(response) {
-  return response.status === 403 && (response.headers.get("cf-mitigated") === "challenge" || /^text\/html(?:\s*;|$)/i.test(response.headers.get("content-type") ?? ""));
-}
-var upstreamDenied = ["upstream_access_restricted", "上游站点限制了访问，请联系站方确认服务范围。"];
-function errorResponse(request, status, requestId = crypto.randomUUID(), restricted = false) {
-  const [code, message] = restricted ? upstreamDenied : messages[status];
-  const html = request?.headers.get("accept")?.includes("text/html") && !/^\/(?:health\/json\/?$|ai2\/v1(?:\/|$))/.test(new URL(request.url).pathname);
-  const headers = new Headers(noStore);
-  headers.set("X-Request-Id", requestId);
-  headers.set("Content-Type", `${html ? "text/html" : "application/json"}; charset=utf-8`);
-  if (status === 405) headers.set("Allow", "GET, HEAD");
-  const body = html ? renderError(status, message, requestId) : JSON.stringify({ error: { status, code, message, requestId } });
-  return new Response(request?.method === "HEAD" ? null : body, { status, headers });
-}
-var UpstreamError = class extends Error {
-  constructor(timedOut) {
-    super(timedOut ? "upstream_timeout" : "upstream_error");
-    this.status = timedOut ? 504 : 502;
-  }
-};
 
 // ../shared/health-checker.js
 var github = { name: "GitHub", url: "https://api.github.com", type: "api" };
@@ -300,8 +251,6 @@ var healthCheckTargets = [
   source("Catbox", "/catbox/", "file"),
   { name: "Postimages", url: "https://i.postimg.cc/", type: "file" },
   source("AI API 聚合", "/ai/", "api"),
-  // HEAD is not supported here. Verify the anonymous API challenge, not the CDN homepage.
-  { ...source("AI · Zhongygod", "/ai2/", "api", "/v1/models"), method: "GET", expectedStatuses: [401], expectJson: true },
   source("WebSSH", "/ssh/", "web")
 ];
 function githubCooldown(response) {
@@ -321,15 +270,13 @@ async function checkTargetLatency(target, timeoutMs = 5e3) {
   try {
     const response = await fetch(target.url, {
       method: target.method ?? "HEAD",
-      redirect: target.expectJson ? "manual" : "follow",
       headers: { "User-Agent": `NetGit-Health/${VERSION}` },
       signal: controller.signal
     });
     const latency = Date.now() - startTime;
     if (target.method === "GET") await response.body?.cancel().catch(() => {
     });
-    const expected = response.ok || target.expectedStatuses?.includes(response.status) === true;
-    const available = expected && (!target.expectJson || /^application\/json(?:\s*;|$)/i.test(response.headers.get("content-type") ?? ""));
+    const available = response.ok || target.expectedStatuses?.includes(response.status) === true;
     return {
       name: target.name,
       type: target.type,
@@ -337,7 +284,6 @@ async function checkTargetLatency(target, timeoutMs = 5e3) {
       status: available ? "healthy" : response.status >= 500 ? "unhealthy" : "degraded",
       latency,
       statusCode: response.status,
-      ...target.expectJson && isAccessPage(response) ? { accessRestricted: true } : {},
       ...target === github && [403, 429].includes(response.status) ? githubCooldown(response) : {},
       available
     };
@@ -494,6 +440,7 @@ async function get30DayStats(KV, log) {
     const keys = dates.map((date) => `stats:daily:${date}`);
     const batch = typeof KV.getWithMetadata === "function" ? await KV.get(keys, "text") : null;
     const dailyStats = batch instanceof Map ? keys.map((key) => batch.get(key)) : await Promise.all(keys.map((key) => KV.get(key)));
+    const activeNames = new Set(healthCheckTargets.map((target) => target.name));
     let healthy = 0, attempts = 0;
     dailyStats.forEach((statsJson, index) => {
       const point = { date: dates[index], checks: 0, avgLatency: null, availability: null };
@@ -506,6 +453,7 @@ async function get30DayStats(KV, log) {
       results.summary.daysWithData++;
       let dayHealthy = 0, dayAttempts = 0, latency = 0, samples = 0;
       Object.values(dayStats.targets).forEach((target) => {
+        if (!activeNames.has(target.name)) return;
         dayHealthy += target.healthyCount;
         dayAttempts += target.healthyCount + target.degradedCount + target.unhealthyCount;
         latency += target.totalLatency;
@@ -556,6 +504,45 @@ async function get30DayStats(KV, log) {
     return null;
   }
 }
+
+// ../web/error.js
+function renderError(status, message, id) {
+  return `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${status} · NetGit</title><link rel="stylesheet" href="/assets/home.css"></head>
+<body><main class="container"><h1>${status} · ${message}</h1>
+<p>反馈问题时可提供下方请求编号，请勿发送密钥。</p>
+<p>请求编号：<code>${id}</code></p><p><a href="/">返回首页</a> · <a href="/health">查看服务状态</a></p>
+</main></body></html>`;
+}
+
+// ../shared/errors.js
+var noStore = { "Cache-Control": "no-store", "X-Cache-Status": "BYPASS" };
+var messages = {
+  400: ["invalid_request", "请求地址或格式无效"],
+  403: ["domain_not_allowed", "目标域名不在允许列表中"],
+  404: ["not_found", "未找到对应资源"],
+  405: ["method_not_allowed", "此地址不支持该请求方法"],
+  500: ["internal_error", "服务暂时无法处理请求"],
+  502: ["upstream_error", "无法连接上游服务"],
+  504: ["upstream_timeout", "等待上游响应超时"]
+};
+function errorResponse(request, status, requestId = crypto.randomUUID()) {
+  const [code, message] = messages[status];
+  const html = request?.headers.get("accept")?.includes("text/html") && !/^\/health\/json\/?$/.test(new URL(request.url).pathname);
+  const headers = new Headers(noStore);
+  headers.set("X-Request-Id", requestId);
+  headers.set("Content-Type", `${html ? "text/html" : "application/json"}; charset=utf-8`);
+  if (status === 405) headers.set("Allow", "GET, HEAD");
+  const body = html ? renderError(status, message, requestId) : JSON.stringify({ error: { status, code, message, requestId } });
+  return new Response(request?.method === "HEAD" ? null : body, { status, headers });
+}
+var UpstreamError = class extends Error {
+  constructor(timedOut) {
+    super(timedOut ? "upstream_timeout" : "upstream_error");
+    this.status = timedOut ? 504 : 502;
+  }
+};
 
 // ../shared/transport.js
 var bypass = [
@@ -699,7 +686,7 @@ var headings = { healthy: "正常运行", degraded: "部分服务降级", unheal
 var hasResponse = (t) => Number.isFinite(t.latency) && !t.error;
 var time = (t) => hasResponse(t) ? `${t.latency} ms` : t.error === "timeout" ? "超时" : "连接失败";
 var percent = (value) => value == null ? "—" : `${escapeHtml(value)}%`;
-var displayName = (t) => t.name === "GitHub" ? "GitHub API" : t.name === "AI API 聚合" ? "AI · Zyyun" : escapeHtml(t.name);
+var displayName = (t) => t.name === "GitHub" ? "GitHub API" : escapeHtml(t.name);
 var dateTime = (value) => `<time datetime="${escapeHtml(value)}">${escapeHtml(value.slice(0, 19).replace("T", " "))} UTC</time>`;
 function metric(type, label, value, unit, note) {
   return `<article class="metric"><h3>${icon(type)}${label}</h3>
@@ -745,7 +732,7 @@ function row(t, history) {
   const checked = t.checkedAt ? `<small>探测于 ${dateTime(t.checkedAt)}</small>` : "";
   const next = t.name === "GitHub" && t.nextCheckAt ? `<small>最早复查 ${dateTime(t.nextCheckAt)}</small>` : "";
   return `<tr data-state="${t.status}" data-type="${escapeHtml(t.type)}"><th scope="row">${displayName(t)}<small>${escapeHtml(t.url)}</small>${checked}${next}</th>
-    <td>${escapeHtml(t.type.toUpperCase())}</td><td><span class="badge ${t.status}">${t.accessRestricted ? "访问受限" : t.rateLimited ? "降级 · 限流" : states[t.status]}</span></td>
+    <td>${escapeHtml(t.type.toUpperCase())}</td><td><span class="badge ${t.status}">${t.rateLimited ? "降级 · 限流" : states[t.status]}</span></td>
     <td>${time(t)}</td><td>${escapeHtml(t.statusCode ?? "—")}${t.available && t.statusCode === 401 ? " (预期)" : ""}</td>
     <td>${hasSamples ? `${escapeHtml(history.avgLatency)} ms` : "—"}</td><td>${percent(history?.availability)}</td></tr>`;
 }
@@ -790,7 +777,7 @@ function renderHealth({ status, checks, stats30d, version, timestamp }) {
       <tbody>${targets.map((t) => row(t, stats30d?.targets[t.name])).join("\n")}</tbody></table></div>
       <p hidden id="no-match">没有符合筛选条件的节点。</p>
     </article>
-  </div><p>延迟测量服务端收到响应头所需的时间，不代表下载速度。四个容器仓库 /v2/ 的 401 和 Zhongygod /v1/models 的 401 JSON 均为预期认证响应，只表示接口可达。</p>
+  </div><p>延迟测量服务端收到响应头所需的时间，不代表下载速度。四个容器仓库 /v2/ 的 401 认证响应视为正常。</p>
 </main></body></html>`;
 }
 
@@ -847,11 +834,6 @@ async function serveRequest(request, options = {}) {
   try {
     route = resolveRoute(new URL(request.url));
     response = await dispatch(request, route, options, settings, log, fail);
-    if (route.prefix === "/ai2/" && isAccessPage(response)) {
-      await response.body?.cancel().catch(() => {
-      });
-      response = errorResponse(request, 403, requestId, true);
-    }
   } catch (error) {
     response = fail(error instanceof UpstreamError ? error.status : 500);
   }

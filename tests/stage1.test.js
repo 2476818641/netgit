@@ -175,7 +175,7 @@ test('Vercel homepage reflects published rewrites, including POST /ai/', () => {
   const pattern = new RegExp(`^${rewrites[0].source.replace(':path', '')}$`);
   const html = generateStaticHomePage('Vercel', url(''));
   for (const [, path] of html.matchAll(/data-path="([^"]+)"/g)) assert.match(path, pattern);
-  for (const path of ['/health', '/health/json', '/npm/vue', '/ai/v1', '/ai2/v1']) assert.match(path, pattern);
+  for (const path of ['/health', '/health/json', '/npm/vue', '/ai/v1']) assert.match(path, pattern);
   for (const path of ['/', '/index.html', '/assets/home.js', '/api/proxy/ai/v1']) assert.doesNotMatch(path, pattern);
   assert.match(html, /href="\/health"/);
 });
