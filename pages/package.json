@@ -1,11 +1,8 @@
 {
   "name": "cf-pages-home",
-  "version": "1.0.0",
-  "description": "Static home page for Cloudflare Workers proxy, hosted on Pages.",
-  "main": "generate-home.js",
+  "version": "1.3.0",
+  "private": true,
   "type": "module",
-  "scripts": {
-    "build": "node generate-home.js && cp ../worker/src/proxy-worker.js build/_worker.js"
-  },
-  "devDependencies": {}
+  "scripts": { "build": "node generate-home.js && esbuild ../worker/src/proxy-worker.js --bundle --format=esm --platform=browser --target=es2022 --charset=utf8 --outfile=build/_worker.js" },
+  "devDependencies": { "esbuild": "^0.25.12" }
 }

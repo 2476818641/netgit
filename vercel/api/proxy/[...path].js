@@ -29,26 +29,8 @@ const proxyRules = {
   }
 };
 
-class CacheManager {
-  constructor(ttl = 5 * 60 * 1000) {
-    this.cache = new Map();
-    this.ttl = ttl;
-  }
-
-  get(key) {
-    const entry = this.cache.get(key);
-    if (!entry) return null;
-    if (Date.now() > entry.expiry) {
-      this.cache.delete(key);
-      return null;
-    }
-    return entry.value;
-  }
-
-  set(key, value) {
-    this.cache.set(key, { value, expiry: Date.now() + this.ttl });
-  }
-}
+import CacheManager from '../../../shared/cache-manager.js';
+import { forward } from '../../../shared/transport.js';
 
 const vercelCache = new CacheManager();
 
@@ -67,20 +49,6 @@ function normalizeRequestHeaders(headers) {
     }
   }
   return normalized;
-}
-
-function getCacheHeaders(cacheable = true, maxAge = 3600) {
-  if (!cacheable) {
-    return {
-      'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
-      Pragma: 'no-cache',
-      Expires: '0'
-    };
-  }
-  return {
-    'Cache-Control': `public, max-age=${maxAge}, s-maxage=${maxAge}`,
-    'X-Cache-Status': 'HIT'
-  };
 }
 
 function resolveTargetUrl(requestUrl) {
@@ -157,59 +125,11 @@ async function proxyRequest(request) {
   if (resolved.error) {
     return new Response(resolved.error.message, {
       status: resolved.error.status,
-      headers: getCacheHeaders(false)
+      headers: { 'Cache-Control': 'no-store', 'X-Cache-Status': 'BYPASS' }
     });
   }
 
-  const targetUrl = resolved.targetUrl;
-  const cacheKey = targetUrl;
-  const cached = vercelCache.get(cacheKey);
-
-  if (cached) {
-    return new Response(cached.body, {
-      status: cached.status,
-      statusText: cached.statusText,
-      headers: {
-        ...cached.headers,
-        ...getCacheHeaders(true, 300),
-        'X-Target-Url': targetUrl
-      }
-    });
-  }
-
-  const normalizedHeaders = normalizeRequestHeaders(request.headers);
-  const targetRequest = new Request(targetUrl, {
-    method: request.method,
-    headers: new Headers(normalizedHeaders),
-    body: request.body,
-    redirect: 'follow'
-  });
-
-  const upstream = await fetch(targetRequest);
-  const headers = new Headers(upstream.headers);
-  const isCacheable = request.method === 'GET' && upstream.ok;
-
-  Object.entries(getCacheHeaders(isCacheable, 3600)).forEach(([k, v]) => headers.set(k, v));
-  headers.set('X-Target-Url', targetUrl);
-
-  if (isCacheable && upstream.headers.get('content-length')) {
-    const contentLength = parseInt(upstream.headers.get('content-length'), 10);
-    if (contentLength < 50 * 1024 * 1024) {
-      const cloned = upstream.clone();
-      vercelCache.set(cacheKey, {
-        status: cloned.status,
-        statusText: cloned.statusText,
-        headers: Object.fromEntries(cloned.headers.entries()),
-        body: await cloned.arrayBuffer()
-      });
-    }
-  }
-
-  return new Response(upstream.body, {
-    status: upstream.status,
-    statusText: upstream.statusText,
-    headers
-  });
+  return forward(request, resolved.targetUrl, normalizeRequestHeaders(request.headers), vercelCache);
 }
 
 export default async function handler(req, res) {

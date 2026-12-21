@@ -5,7 +5,7 @@ export const healthCheckTargets = [
   { name: 'GitHub', url: 'https://api.github.com', type: 'api' },
   { name: 'GitHub Raw', url: 'https://raw.githubusercontent.com', type: 'cdn' },
   { name: 'GitLab', url: 'https://gitlab.com', type: 'api' },
-  { name: 'Docker Hub', url: 'https://registry-1.docker.io/v2/', type: 'registry' },
+  { name: 'Docker Hub', url: 'https://registry-1.docker.io/v2/', type: 'registry', expectedStatuses: [401] },
   { name: 'NPM Registry', url: 'https://registry.npmjs.org', type: 'registry' },
   { name: 'PyPI', url: 'https://pypi.org', type: 'registry' },
   { name: 'jsDelivr CDN', url: 'https://cdn.jsdelivr.net', type: 'cdn' },
@@ -16,26 +16,26 @@ export const healthCheckTargets = [
 // 检测单个目标的延迟
 export async function checkTargetLatency(target) {
   const startTime = Date.now();
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 5000);
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000); // 5秒超时
-
     const response = await fetch(target.url, {
       method: 'HEAD',
+      headers: { 'User-Agent': 'NetGit-Health/1.3' },
       signal: controller.signal
     });
 
-    clearTimeout(timeoutId);
     const latency = Date.now() - startTime;
+    const available = response.ok || target.expectedStatuses?.includes(response.status) === true;
 
     return {
       name: target.name,
       type: target.type,
       url: target.url,
-      status: response.ok ? 'healthy' : 'degraded',
-      latency: latency,
+      status: available ? 'healthy' : response.status >= 500 ? 'unhealthy' : 'degraded',
+      latency,
       statusCode: response.status,
-      available: true
+      available
     };
   } catch (error) {
     const latency = Date.now() - startTime;
@@ -44,10 +44,12 @@ export async function checkTargetLatency(target) {
       type: target.type,
       url: target.url,
       status: 'unhealthy',
-      latency: latency >= 5000 ? 'timeout' : latency,
+      latency: controller.signal.aborted ? 'timeout' : latency,
       error: error.message,
       available: false
     };
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
@@ -146,7 +148,7 @@ async function updateDailyStats(KV, dateKey, checkResults) {
       expirationTtl: 31 * 24 * 60 * 60
     });
   } catch (error) {
-    console.error('Failed to update daily stats:', error);
+    throw new Error('Failed to update daily stats', { cause: error });
   }
 }
 
@@ -170,7 +172,7 @@ export async function get30DayStats(KV) {
     // 获取最近30天的每日统计
     for (let i = 0; i < 30; i++) {
       const date = new Date(today);
-      date.setDate(date.getDate() - i);
+      date.setUTCDate(date.getUTCDate() - i);
       const dateKey = date.toISOString().split('T')[0];
       promises.push(KV.get(`stats:daily:${dateKey}`));
     }
@@ -219,7 +221,7 @@ export async function get30DayStats(KV) {
 
       const totalAttempts = target.healthyCount + target.degradedCount + target.unhealthyCount;
       if (totalAttempts > 0) {
-        target.availability = ((target.healthyCount + target.degradedCount) / totalAttempts * 100).toFixed(2);
+        target.availability = (target.healthyCount / totalAttempts * 100).toFixed(2);
       }
 
       // 清理不需要的原始数据

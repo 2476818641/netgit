@@ -320,22 +320,18 @@
         <h1>欢迎访问 NetGit 代理服务</h1>
 
         <p>
-            这是一个由 <strong>Vercel</strong> 托管的 NetGit 服务入口 (vercel.20061021.xyz)。
+            这是一个由 <strong>Vercel</strong> 托管的 NetGit 服务入口 (<span id="service-host">vercel.20061021.xyz</span>)。
             本服务旨在提供灵活、快速的代理能力，帮助您轻松访问 GitHub、Docker Hub、NPM、PyPI 等资源。
         </p>
 
         <div class="stats">
             <div class="stat-item">
-                <div class="stat-number">17</div>
+                <div class="stat-number">5</div>
                 <div class="stat-label">代理规则</div>
             </div>
             <div class="stat-item">
-                <div class="stat-number">✓</div>
-                <div class="stat-label">健康状态</div>
-            </div>
-            <div class="stat-item">
-                <div class="stat-number">24/7</div>
-                <div class="stat-label">在线服务</div>
+                <div class="stat-number">Vercel</div>
+                <div class="stat-label">部署平台</div>
             </div>
         </div>
 
@@ -354,7 +350,7 @@
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example--ai-">https://vercel.20061021.xyz/ai/v1/chat/completions</code></pre>
+              <pre><code id="example--ai-" data-path="/ai/v1/chat/completions">https://vercel.20061021.xyz/ai/v1/chat/completions</code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example--ai-', this)" title="复制示例">
                 📋
               </button>
@@ -374,28 +370,8 @@
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example--ghproxy-">https://vercel.20061021.xyz/ghproxy/github.com/louislam/uptime-kuma/archive/refs/tags/2.0.2.zip</code></pre>
+              <pre><code id="example--ghproxy-" data-path="/ghproxy/github.com/louislam/uptime-kuma/archive/refs/tags/2.0.2.zip">https://vercel.20061021.xyz/ghproxy/github.com/louislam/uptime-kuma/archive/refs/tags/2.0.2.zip</code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example--ghproxy-', this)" title="复制示例">
-                📋
-              </button>
-            </div>
-          </li>
-        </ul>
-      </div>
-    
-      <div class="rule-card">
-        <div class="rule-header">
-          <h3>GitLab 资源代理</h3>
-          <span class="badge badge-url">URL 参数</span>
-        </div>
-        <ul>
-          <li><strong>代理路径:</strong> <code>/gitlab/</code></li>
-          
-          <li>
-            <strong>使用示例:</strong>
-            <div class="example-container">
-              <pre><code id="example--gitlab-">https://vercel.20061021.xyz/gitlab/gitlab.com/username/project/-/archive/main/project-main.zip</code></pre>
-              <button class="copy-btn" onclick="copyToClipboard('example--gitlab-', this)" title="复制示例">
                 📋
               </button>
             </div>
@@ -414,188 +390,8 @@
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example--dockerproxy-">https://vercel.20061021.xyz/dockerproxy/v2/</code></pre>
+              <pre><code id="example--dockerproxy-" data-path="/dockerproxy/v2/">https://vercel.20061021.xyz/dockerproxy/v2/</code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example--dockerproxy-', this)" title="复制示例">
-                📋
-              </button>
-            </div>
-          </li>
-        </ul>
-      </div>
-    
-      <div class="rule-card">
-        <div class="rule-header">
-          <h3>Google Container Registry 代理</h3>
-          <span class="badge badge-path">路径映射</span>
-        </div>
-        <ul>
-          <li><strong>代理路径:</strong> <code>/gcr/</code></li>
-          <li><strong>目标源站:</strong> <code>https://gcr.io</code></li>
-          <li>
-            <strong>使用示例:</strong>
-            <div class="example-container">
-              <pre><code id="example--gcr-">https://vercel.20061021.xyz/gcr/v2/</code></pre>
-              <button class="copy-btn" onclick="copyToClipboard('example--gcr-', this)" title="复制示例">
-                📋
-              </button>
-            </div>
-          </li>
-        </ul>
-      </div>
-    
-      <div class="rule-card">
-        <div class="rule-header">
-          <h3>Quay.io 容器镜像代理</h3>
-          <span class="badge badge-path">路径映射</span>
-        </div>
-        <ul>
-          <li><strong>代理路径:</strong> <code>/quay/</code></li>
-          <li><strong>目标源站:</strong> <code>https://quay.io</code></li>
-          <li>
-            <strong>使用示例:</strong>
-            <div class="example-container">
-              <pre><code id="example--quay-">https://vercel.20061021.xyz/quay/v2/</code></pre>
-              <button class="copy-btn" onclick="copyToClipboard('example--quay-', this)" title="复制示例">
-                📋
-              </button>
-            </div>
-          </li>
-        </ul>
-      </div>
-    
-      <div class="rule-card">
-        <div class="rule-header">
-          <h3>GitHub Container Registry 代理</h3>
-          <span class="badge badge-path">路径映射</span>
-        </div>
-        <ul>
-          <li><strong>代理路径:</strong> <code>/ghcr/</code></li>
-          <li><strong>目标源站:</strong> <code>https://ghcr.io</code></li>
-          <li>
-            <strong>使用示例:</strong>
-            <div class="example-container">
-              <pre><code id="example--ghcr-">https://vercel.20061021.xyz/ghcr/v2/</code></pre>
-              <button class="copy-btn" onclick="copyToClipboard('example--ghcr-', this)" title="复制示例">
-                📋
-              </button>
-            </div>
-          </li>
-        </ul>
-      </div>
-    
-      <div class="rule-card">
-        <div class="rule-header">
-          <h3>NPM 包注册表代理</h3>
-          <span class="badge badge-path">路径映射</span>
-        </div>
-        <ul>
-          <li><strong>代理路径:</strong> <code>/npm/</code></li>
-          <li><strong>目标源站:</strong> <code>https://registry.npmjs.org</code></li>
-          <li>
-            <strong>使用示例:</strong>
-            <div class="example-container">
-              <pre><code id="example--npm-">https://vercel.20061021.xyz/npm/vue</code></pre>
-              <button class="copy-btn" onclick="copyToClipboard('example--npm-', this)" title="复制示例">
-                📋
-              </button>
-            </div>
-          </li>
-        </ul>
-      </div>
-    
-      <div class="rule-card">
-        <div class="rule-header">
-          <h3>PyPI Python 包代理</h3>
-          <span class="badge badge-path">路径映射</span>
-        </div>
-        <ul>
-          <li><strong>代理路径:</strong> <code>/pypi/</code></li>
-          <li><strong>目标源站:</strong> <code>https://pypi.org</code></li>
-          <li>
-            <strong>使用示例:</strong>
-            <div class="example-container">
-              <pre><code id="example--pypi-">https://vercel.20061021.xyz/pypi/simple/pip/</code></pre>
-              <button class="copy-btn" onclick="copyToClipboard('example--pypi-', this)" title="复制示例">
-                📋
-              </button>
-            </div>
-          </li>
-        </ul>
-      </div>
-    
-      <div class="rule-card">
-        <div class="rule-header">
-          <h3>Maven Central 仓库代理</h3>
-          <span class="badge badge-path">路径映射</span>
-        </div>
-        <ul>
-          <li><strong>代理路径:</strong> <code>/maven/</code></li>
-          <li><strong>目标源站:</strong> <code>https://repo1.maven.org/maven2</code></li>
-          <li>
-            <strong>使用示例:</strong>
-            <div class="example-container">
-              <pre><code id="example--maven-">https://vercel.20061021.xyz/maven/org/springframework/spring-core/</code></pre>
-              <button class="copy-btn" onclick="copyToClipboard('example--maven-', this)" title="复制示例">
-                📋
-              </button>
-            </div>
-          </li>
-        </ul>
-      </div>
-    
-      <div class="rule-card">
-        <div class="rule-header">
-          <h3>jsDelivr CDN 代理</h3>
-          <span class="badge badge-path">路径映射</span>
-        </div>
-        <ul>
-          <li><strong>代理路径:</strong> <code>/jsdelivr/</code></li>
-          <li><strong>目标源站:</strong> <code>https://cdn.jsdelivr.net</code></li>
-          <li>
-            <strong>使用示例:</strong>
-            <div class="example-container">
-              <pre><code id="example--jsdelivr-">https://vercel.20061021.xyz/jsdelivr/npm/vue@3/dist/vue.global.js</code></pre>
-              <button class="copy-btn" onclick="copyToClipboard('example--jsdelivr-', this)" title="复制示例">
-                📋
-              </button>
-            </div>
-          </li>
-        </ul>
-      </div>
-    
-      <div class="rule-card">
-        <div class="rule-header">
-          <h3>Unpkg CDN 代理</h3>
-          <span class="badge badge-path">路径映射</span>
-        </div>
-        <ul>
-          <li><strong>代理路径:</strong> <code>/unpkg/</code></li>
-          <li><strong>目标源站:</strong> <code>https://unpkg.com</code></li>
-          <li>
-            <strong>使用示例:</strong>
-            <div class="example-container">
-              <pre><code id="example--unpkg-">https://vercel.20061021.xyz/unpkg/vue@3/dist/vue.global.js</code></pre>
-              <button class="copy-btn" onclick="copyToClipboard('example--unpkg-', this)" title="复制示例">
-                📋
-              </button>
-            </div>
-          </li>
-        </ul>
-      </div>
-    
-      <div class="rule-card">
-        <div class="rule-header">
-          <h3>Imgur 图片代理</h3>
-          <span class="badge badge-path">路径映射</span>
-        </div>
-        <ul>
-          <li><strong>代理路径:</strong> <code>/imgur/</code></li>
-          <li><strong>目标源站:</strong> <code>https://i.imgur.com</code></li>
-          <li>
-            <strong>使用示例:</strong>
-            <div class="example-container">
-              <pre><code id="example--imgur-">https://vercel.20061021.xyz/imgur/abc123.jpg</code></pre>
-              <button class="copy-btn" onclick="copyToClipboard('example--imgur-', this)" title="复制示例">
                 📋
               </button>
             </div>
@@ -614,7 +410,7 @@
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example--catbox-">https://vercel.20061021.xyz/catbox/yqh1it.png</code></pre>
+              <pre><code id="example--catbox-" data-path="/catbox/yqh1it.png">https://vercel.20061021.xyz/catbox/yqh1it.png</code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example--catbox-', this)" title="复制示例">
                 📋
               </button>
@@ -634,28 +430,8 @@
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example--ssh-">https://vercel.20061021.xyz/ssh/ </code></pre>
+              <pre><code id="example--ssh-" data-path="/ssh/">https://vercel.20061021.xyz/ssh/ </code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example--ssh-', this)" title="复制示例">
-                📋
-              </button>
-            </div>
-          </li>
-        </ul>
-      </div>
-    
-      <div class="rule-card">
-        <div class="rule-header">
-          <h3>通用 URL 代理（根路径）</h3>
-          <span class="badge badge-url">URL 参数</span>
-        </div>
-        <ul>
-          <li><strong>代理路径:</strong> <code>/</code></li>
-          
-          <li>
-            <strong>使用示例:</strong>
-            <div class="example-container">
-              <pre><code id="example--">https://vercel.20061021.xyz/raw.githubusercontent.com/ACL4SSR/ACL4SSR/refs/heads/master/Clash/config/ACL4SSR_Online.ini</code></pre>
-              <button class="copy-btn" onclick="copyToClipboard('example--', this)" title="复制示例">
                 📋
               </button>
             </div>
@@ -685,6 +461,14 @@
     </div>
 
     <script>
+      // 预览部署和自定义域名使用当前站点的地址。
+      if (location.protocol === 'https:' || location.protocol === 'http:') {
+        document.getElementById('service-host').textContent = location.host;
+        document.querySelectorAll('code[data-path]').forEach(node => {
+          node.textContent = location.origin + node.dataset.path;
+        });
+      }
+
       // 主题切换功能
       (function() {
         const themeToggle = document.getElementById('theme-toggle');

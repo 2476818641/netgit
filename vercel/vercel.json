@@ -3,6 +3,10 @@
   "buildCommand": "npm install && npm run build",
   "rewrites": [
     {
+      "source": "/ai/:path*",
+      "destination": "/api/proxy/ai/:path*"
+    },
+    {
       "source": "/ghproxy/:path*",
       "destination": "/api/proxy/ghproxy/:path*"
     },

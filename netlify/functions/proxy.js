@@ -3,7 +3,7 @@
 import { proxyWithCache } from '../../shared/proxy-handler.js';
 import CacheManager from '../../shared/cache-manager.js';
 
-const netlifyCache = new CacheManager(5 * 60 * 1000);
+const netlifyCache = new CacheManager();
 
 function toRequestFromEvent(event) {
     const url = event.rawUrl || `https://${event.headers?.host || 'localhost'}${event.path || '/'}`;
@@ -13,7 +13,7 @@ function toRequestFromEvent(event) {
         headers
     };
 
-    if (event.body) {
+    if (event.body && !['GET', 'HEAD'].includes(init.method)) {
         const body = event.isBase64Encoded ? Buffer.from(event.body, 'base64') : event.body;
         init.body = body;
     }
@@ -43,11 +43,12 @@ export default async (arg, context) => {
     return {
         statusCode: response.status,
         headers: Object.fromEntries(response.headers.entries()),
-        isBase64Encoded: false,
-        body: Buffer.from(body).toString('utf8')
+        isBase64Encoded: true,
+        body: Buffer.from(body).toString('base64')
     };
 };
 
 export const config = {
-    path: "/*"
+    path: "/*",
+    preferStatic: true
 };

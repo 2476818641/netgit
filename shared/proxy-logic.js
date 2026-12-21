@@ -15,6 +15,7 @@ export async function handleRequest(request, KV = null) {
 
             // 健康检查端点
             if (rule.type === 'health') {
+                if (path !== prefix && path !== prefix + '/') continue;
                 const checkResults = await checkAllTargets();
                 const uptime = typeof process !== 'undefined' && process.uptime ? process.uptime() : 'N/A';
 
@@ -27,7 +28,7 @@ export async function handleRequest(request, KV = null) {
                     timestamp: new Date().toISOString(),
                     uptime: uptime,
                     service: 'NetGit Proxy Service',
-                    version: '1.2.0',
+                    version: '1.3.0',
                     checks: checkResults,
                     stats30d: stats30d
                 };

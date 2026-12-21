@@ -33,5 +33,6 @@ The following paths are supported on Vercel:
 - `/dockerproxy/*`
 - `/catbox/*`
 - `/ssh/*`
+- `/ai/*`
 
-All of them are rewritten to `vercel/api/proxy/[...path].js`, which reuses the shared proxy logic.
+They are rewritten to `vercel/api/proxy/[...path].js`. Routing remains local to Vercel; the cache and HTTP transport are shared. Enable access to files outside the Vercel root directory so both build and functions can import `shared/`. Health routes are not published on Vercel.

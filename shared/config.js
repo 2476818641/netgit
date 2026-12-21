@@ -168,16 +168,18 @@ export const proxyRules = {
  * @param {string} currentHomeDomain - 当前网站的主域名。
  * @returns {string} - 生成的 HTML 字符串。
  */
-export const generateStaticHomePage = (platformName, currentHomeDomain) => {
+export const generateStaticHomePage = (platformName, currentHomeDomain, enabledPaths = null) => {
   let proxyListHtml = '';
+  let proxyCount = 0;
   for (const prefix in proxyRules) {
     const rule = proxyRules[prefix];
 
     // 跳过健康检查端点，不在主页显示
-    if (rule.type === 'health') {
+    if (rule.type === 'health' || (enabledPaths && !enabledPaths.includes(prefix))) {
       continue;
     }
 
+    proxyCount++;
     let modeDescription = '';
     let modeBadgeClass = '';
     switch(rule.type) {
@@ -217,7 +219,7 @@ export const generateStaticHomePage = (platformName, currentHomeDomain) => {
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example-${prefix.replace(/\//g, '-')}">${fullExample}</code></pre>
+              <pre><code id="example-${prefix.replace(/\//g, '-')}" data-path="${prefix}${safeExamplePath.trim()}">${fullExample}</code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example-${prefix.replace(/\//g, '-')}', this)" title="复制示例">
                 📋
               </button>
@@ -557,22 +559,18 @@ export const generateStaticHomePage = (platformName, currentHomeDomain) => {
         <h1>欢迎访问 ${projectName} 代理服务</h1>
 
         <p>
-            这是一个由 <strong>${platformName || 'Cloudflare Pages/Netlify'}</strong> 托管的 ${projectName} 服务入口 (${currentHomeDomain.replace('https://', '')})。
+            这是一个由 <strong>${platformName || 'Cloudflare Pages/Netlify'}</strong> 托管的 ${projectName} 服务入口 (<span id="service-host">${currentHomeDomain.replace('https://', '') || '本站'}</span>)。
             本服务旨在提供灵活、快速的代理能力，帮助您轻松访问 GitHub、Docker Hub、NPM、PyPI 等资源。
         </p>
 
         <div class="stats">
             <div class="stat-item">
-                <div class="stat-number">${Object.keys(proxyRules).length - 1}</div>
+                <div class="stat-number">${proxyCount}</div>
                 <div class="stat-label">代理规则</div>
             </div>
             <div class="stat-item">
-                <div class="stat-number">✓</div>
-                <div class="stat-label">健康状态</div>
-            </div>
-            <div class="stat-item">
-                <div class="stat-number">24/7</div>
-                <div class="stat-label">在线服务</div>
+                <div class="stat-number">${platformName === 'Vercel' ? 'Vercel' : '<a href="/health">查看状态</a>'}</div>
+                <div class="stat-label">${platformName === 'Vercel' ? '部署平台' : '健康检查'}</div>
             </div>
         </div>
 
@@ -602,6 +600,14 @@ export const generateStaticHomePage = (platformName, currentHomeDomain) => {
     </div>
 
     <script>
+      // 预览部署和自定义域名使用当前站点的地址。
+      if (location.protocol === 'https:' || location.protocol === 'http:') {
+        document.getElementById('service-host').textContent = location.host;
+        document.querySelectorAll('code[data-path]').forEach(node => {
+          node.textContent = location.origin + node.dataset.path;
+        });
+      }
+
       // 主题切换功能
       (function() {
         const themeToggle = document.getElementById('theme-toggle');

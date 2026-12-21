@@ -320,22 +320,18 @@
         <h1>欢迎访问 NetGit 代理服务</h1>
 
         <p>
-            这是一个由 <strong>Cloudflare Pages</strong> 托管的 NetGit 服务入口 (cf.liuass.eu.org)。
+            这是一个由 <strong>Cloudflare Pages</strong> 托管的 NetGit 服务入口 (<span id="service-host">cf.liuass.eu.org</span>)。
             本服务旨在提供灵活、快速的代理能力，帮助您轻松访问 GitHub、Docker Hub、NPM、PyPI 等资源。
         </p>
 
         <div class="stats">
             <div class="stat-item">
-                <div class="stat-number">17</div>
+                <div class="stat-number">16</div>
                 <div class="stat-label">代理规则</div>
             </div>
             <div class="stat-item">
-                <div class="stat-number">✓</div>
-                <div class="stat-label">健康状态</div>
-            </div>
-            <div class="stat-item">
-                <div class="stat-number">24/7</div>
-                <div class="stat-label">在线服务</div>
+                <div class="stat-number"><a href="/health">查看状态</a></div>
+                <div class="stat-label">健康检查</div>
             </div>
         </div>
 
@@ -354,7 +350,7 @@
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example--ai-">https://cf.liuass.eu.org/ai/v1/chat/completions</code></pre>
+              <pre><code id="example--ai-" data-path="/ai/v1/chat/completions">https://cf.liuass.eu.org/ai/v1/chat/completions</code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example--ai-', this)" title="复制示例">
                 📋
               </button>
@@ -374,7 +370,7 @@
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example--ghproxy-">https://cf.liuass.eu.org/ghproxy/github.com/louislam/uptime-kuma/archive/refs/tags/2.0.2.zip</code></pre>
+              <pre><code id="example--ghproxy-" data-path="/ghproxy/github.com/louislam/uptime-kuma/archive/refs/tags/2.0.2.zip">https://cf.liuass.eu.org/ghproxy/github.com/louislam/uptime-kuma/archive/refs/tags/2.0.2.zip</code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example--ghproxy-', this)" title="复制示例">
                 📋
               </button>
@@ -394,7 +390,7 @@
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example--gitlab-">https://cf.liuass.eu.org/gitlab/gitlab.com/username/project/-/archive/main/project-main.zip</code></pre>
+              <pre><code id="example--gitlab-" data-path="/gitlab/gitlab.com/username/project/-/archive/main/project-main.zip">https://cf.liuass.eu.org/gitlab/gitlab.com/username/project/-/archive/main/project-main.zip</code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example--gitlab-', this)" title="复制示例">
                 📋
               </button>
@@ -414,7 +410,7 @@
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example--dockerproxy-">https://cf.liuass.eu.org/dockerproxy/v2/</code></pre>
+              <pre><code id="example--dockerproxy-" data-path="/dockerproxy/v2/">https://cf.liuass.eu.org/dockerproxy/v2/</code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example--dockerproxy-', this)" title="复制示例">
                 📋
               </button>
@@ -434,7 +430,7 @@
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example--gcr-">https://cf.liuass.eu.org/gcr/v2/</code></pre>
+              <pre><code id="example--gcr-" data-path="/gcr/v2/">https://cf.liuass.eu.org/gcr/v2/</code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example--gcr-', this)" title="复制示例">
                 📋
               </button>
@@ -454,7 +450,7 @@
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example--quay-">https://cf.liuass.eu.org/quay/v2/</code></pre>
+              <pre><code id="example--quay-" data-path="/quay/v2/">https://cf.liuass.eu.org/quay/v2/</code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example--quay-', this)" title="复制示例">
                 📋
               </button>
@@ -474,7 +470,7 @@
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example--ghcr-">https://cf.liuass.eu.org/ghcr/v2/</code></pre>
+              <pre><code id="example--ghcr-" data-path="/ghcr/v2/">https://cf.liuass.eu.org/ghcr/v2/</code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example--ghcr-', this)" title="复制示例">
                 📋
               </button>
@@ -494,7 +490,7 @@
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example--npm-">https://cf.liuass.eu.org/npm/vue</code></pre>
+              <pre><code id="example--npm-" data-path="/npm/vue">https://cf.liuass.eu.org/npm/vue</code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example--npm-', this)" title="复制示例">
                 📋
               </button>
@@ -514,7 +510,7 @@
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example--pypi-">https://cf.liuass.eu.org/pypi/simple/pip/</code></pre>
+              <pre><code id="example--pypi-" data-path="/pypi/simple/pip/">https://cf.liuass.eu.org/pypi/simple/pip/</code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example--pypi-', this)" title="复制示例">
                 📋
               </button>
@@ -534,7 +530,7 @@
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example--maven-">https://cf.liuass.eu.org/maven/org/springframework/spring-core/</code></pre>
+              <pre><code id="example--maven-" data-path="/maven/org/springframework/spring-core/">https://cf.liuass.eu.org/maven/org/springframework/spring-core/</code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example--maven-', this)" title="复制示例">
                 📋
               </button>
@@ -554,7 +550,7 @@
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example--jsdelivr-">https://cf.liuass.eu.org/jsdelivr/npm/vue@3/dist/vue.global.js</code></pre>
+              <pre><code id="example--jsdelivr-" data-path="/jsdelivr/npm/vue@3/dist/vue.global.js">https://cf.liuass.eu.org/jsdelivr/npm/vue@3/dist/vue.global.js</code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example--jsdelivr-', this)" title="复制示例">
                 📋
               </button>
@@ -574,7 +570,7 @@
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example--unpkg-">https://cf.liuass.eu.org/unpkg/vue@3/dist/vue.global.js</code></pre>
+              <pre><code id="example--unpkg-" data-path="/unpkg/vue@3/dist/vue.global.js">https://cf.liuass.eu.org/unpkg/vue@3/dist/vue.global.js</code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example--unpkg-', this)" title="复制示例">
                 📋
               </button>
@@ -594,7 +590,7 @@
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example--imgur-">https://cf.liuass.eu.org/imgur/abc123.jpg</code></pre>
+              <pre><code id="example--imgur-" data-path="/imgur/abc123.jpg">https://cf.liuass.eu.org/imgur/abc123.jpg</code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example--imgur-', this)" title="复制示例">
                 📋
               </button>
@@ -614,7 +610,7 @@
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example--catbox-">https://cf.liuass.eu.org/catbox/yqh1it.png</code></pre>
+              <pre><code id="example--catbox-" data-path="/catbox/yqh1it.png">https://cf.liuass.eu.org/catbox/yqh1it.png</code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example--catbox-', this)" title="复制示例">
                 📋
               </button>
@@ -634,7 +630,7 @@
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example--ssh-">https://cf.liuass.eu.org/ssh/ </code></pre>
+              <pre><code id="example--ssh-" data-path="/ssh/">https://cf.liuass.eu.org/ssh/ </code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example--ssh-', this)" title="复制示例">
                 📋
               </button>
@@ -654,7 +650,7 @@
           <li>
             <strong>使用示例:</strong>
             <div class="example-container">
-              <pre><code id="example--">https://cf.liuass.eu.org/raw.githubusercontent.com/ACL4SSR/ACL4SSR/refs/heads/master/Clash/config/ACL4SSR_Online.ini</code></pre>
+              <pre><code id="example--" data-path="/raw.githubusercontent.com/ACL4SSR/ACL4SSR/refs/heads/master/Clash/config/ACL4SSR_Online.ini">https://cf.liuass.eu.org/raw.githubusercontent.com/ACL4SSR/ACL4SSR/refs/heads/master/Clash/config/ACL4SSR_Online.ini</code></pre>
               <button class="copy-btn" onclick="copyToClipboard('example--', this)" title="复制示例">
                 📋
               </button>
@@ -685,6 +681,14 @@
     </div>
 
     <script>
+      // 预览部署和自定义域名使用当前站点的地址。
+      if (location.protocol === 'https:' || location.protocol === 'http:') {
+        document.getElementById('service-host').textContent = location.host;
+        document.querySelectorAll('code[data-path]').forEach(node => {
+          node.textContent = location.origin + node.dataset.path;
+        });
+      }
+
       // 主题切换功能
       (function() {
         const themeToggle = document.getElementById('theme-toggle');
